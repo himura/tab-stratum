@@ -1,0 +1,12 @@
+:root { color-scheme: light dark; font: 13px system-ui, sans-serif; }
+body.popup { width: 300px; margin: 0; padding: 8px 12px; }
+body.options { max-width: 760px; margin: 24px auto; padding: 0 16px; }
+h1 { font-size: 13px; margin: 8px 0 6px; }
+body.options h1 { font-size: 18px; }
+section { border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); padding-bottom: 8px; }
+.row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.note { color: color-mix(in srgb, currentColor 65%, transparent); margin: 4px 0; flex: 1; }
+button.snap { display: block; width: 100%; text-align: left; margin: 4px 0; padding: 6px 8px; }
+footer { padding-top: 8px; }
+textarea { width: 100%; box-sizing: border-box; font: 12px ui-monospace, monospace; }
+.problems { color: #c50042; }

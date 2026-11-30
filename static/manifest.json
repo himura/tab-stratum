@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Tab Stratum",
+  "version": "0.1.0",
+  "description": "リンク元のタブで自動的にタブグループを作り、グループ・Window 単位でブックマークにスナップショットを保存します。",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "tab-stratum@himura.github.io",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  },
+  "permissions": ["tabs", "tabGroups", "webNavigation", "bookmarks", "storage", "menus"],
+  "background": { "scripts": ["background.js"] },
+  "action": {
+    "default_title": "Tab Stratum",
+    "default_popup": "popup/popup.html",
+    "default_icon": "icons/icon.svg"
+  },
+  "options_ui": { "page": "options/options.html", "open_in_tab": true },
+  "icons": { "48": "icons/icon.svg", "96": "icons/icon.svg" },
+  "commands": {
+    "snapshot-group": { "description": "現在のグループをスナップショット" },
+    "snapshot-window": { "description": "現在の Window をスナップショット" },
+    "snapshot-all": { "description": "すべての Window をスナップショット" },
+    "toggle-pause": { "description": "自動グループ化の一時停止を切り替え" }
+  }
+}
