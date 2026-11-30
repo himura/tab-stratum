@@ -1,0 +1,162 @@
+/** Automatic grouping: listens to tab events and applies `decide()`. */
+import { decide, isNewTabPage, NO_GROUP, openerIdOf, type Decision, type OpenerSignal, type TabInfo } from "./decide";
+import { isPaused, loadConfig, loadSession, updateSession } from "./state";
+
+/** How long to wait after tabs.onCreated for the navigation-target event (their order is not guaranteed). */
+const SETTLE_MS = 150;
+/** How long to wait for a blank tab to get its real URL when only openerTabId is known. */
+const URL_WAIT_MS = 1500;
+
+/** Signals from webNavigation.onCreatedNavigationTarget, by new tab id. */
+const signals = new Map<number, OpenerSignal>();
+/** Tab ids whose group membership we are changing ourselves (not user actions). */
+const selfChanging = new Set<number>();
+
+const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function toInfo(t: browser.tabs.Tab): TabInfo {
+  return {
+    id: t.id!,
+    url: t.url ?? "",
+    title: t.title,
+    windowId: t.windowId!,
+    groupId: t.groupId ?? NO_GROUP,
+    pinned: t.pinned,
+    cookieStoreId: t.cookieStoreId,
+  };
+}
+
+async function getTab(id: number): Promise<TabInfo | undefined> {
+  try {
+    return toInfo(await browser.tabs.get(id));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Wait until the tab leaves about:blank, or give up after `ms`. */
+async function waitForUrl(tabId: number, ms: number): Promise<TabInfo | undefined> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const t = await getTab(tabId);
+    if (!t || t.url !== "about:blank" || Date.now() >= deadline) return t;
+    await delay(100);
+  }
+}
+
+async function withSelfChange<T>(tabIds: number[], fn: () => Promise<T>): Promise<T> {
+  tabIds.forEach((id) => selfChanging.add(id));
+  try {
+    return await fn();
+  } finally {
+    // groupId change events arrive after the call resolves; release a little later.
+    setTimeout(() => tabIds.forEach((id) => selfChanging.delete(id)), 500);
+  }
+}
+
+async function apply(d: Decision, tab: TabInfo): Promise<void> {
+  if (d.kind === "skip") {
+    if (d.ungroup) await withSelfChange([tab.id], () => browser.tabs.ungroup(tab.id));
+    return;
+  }
+  if (d.kind === "join") {
+    if (tab.groupId !== d.groupId) {
+      await withSelfChange([tab.id], () => browser.tabs.group({ groupId: d.groupId, tabIds: [tab.id] }));
+    }
+    await updateSession((s) => {
+      s.autoTabs.push(tab.id);
+      s.lastAction = { kind: "join", tabIds: [tab.id], description: `既存グループに追加 (${d.verdict.decidedBy})` };
+    });
+    return;
+  }
+  const ids = [d.openerTabId, tab.id];
+  await withSelfChange(ids, async () => {
+    const groupId = await browser.tabs.group({ tabIds: ids, createProperties: { windowId: tab.windowId } });
+    if (d.title) await browser.tabGroups.update(groupId, { title: d.title });
+  });
+  await updateSession((s) => {
+    s.autoTabs.push(...ids);
+    s.lastAction = { kind: "create", tabIds: ids, description: `グループ「${d.title}」を作成 (${d.verdict.decidedBy})` };
+  });
+}
+
+async function process(tabId: number): Promise<void> {
+  await delay(SETTLE_MS);
+  const raw = await browser.tabs.get(tabId).catch(() => undefined);
+  const nav = signals.get(tabId);
+  signals.delete(tabId);
+  if (!raw) return;
+  let tab: TabInfo | undefined = toInfo(raw);
+  const signal: OpenerSignal = { ...nav, openerTabId: raw.openerTabId };
+
+  const openerId = openerIdOf(signal);
+  if (openerId === undefined) return; // new tab / external: nothing to do, avoid extra work
+  if (signal.sourceTabId === undefined && isNewTabPage(tab.url)) {
+    tab = await waitForUrl(tabId, URL_WAIT_MS);
+    if (!tab) return;
+  }
+
+  const opener = await getTab(openerId);
+  let openerGroup: { title: string; color: string } | undefined;
+  if (opener && opener.groupId !== NO_GROUP) {
+    const g = await browser.tabGroups.get(opener.groupId).catch(() => undefined);
+    if (g) openerGroup = { title: g.title ?? "", color: g.color };
+  }
+  const [config, paused, session] = await Promise.all([loadConfig(), isPaused(), loadSession()]);
+  const d = decide({ config, paused, tab, signal, opener, openerGroup, optedOut: new Set(session.optedOut) });
+  console.debug("Tab Stratum: decision", tabId, d);
+  await apply(d, tab);
+}
+
+/** Decisions run one at a time, so two links opened quickly from one tab share one new group. */
+let queue: Promise<void> = Promise.resolve();
+function enqueue(tabId: number): void {
+  queue = queue.then(() => process(tabId)).catch((e) => console.error("Tab Stratum: grouping failed", e));
+}
+
+export function registerGroupingListeners(): void {
+  browser.webNavigation.onCreatedNavigationTarget.addListener((details) => {
+    signals.set(details.tabId, { sourceTabId: details.sourceTabId, targetUrl: details.url });
+  });
+
+  browser.tabs.onCreated.addListener((tab) => {
+    if (tab.id !== undefined) enqueue(tab.id);
+  });
+
+  const onGroupChange = (tabId: number, change: browser.tabs._OnUpdatedChangeInfo) => {
+    // groupId is missing from @types/firefox-webext-browser's changeInfo.
+    const groupId = (change as { groupId?: number }).groupId;
+    if (groupId !== NO_GROUP || selfChanging.has(tabId)) return;
+    void updateSession((s) => {
+      if (s.autoTabs.includes(tabId) && !s.optedOut.includes(tabId)) s.optedOut.push(tabId);
+      s.autoTabs = s.autoTabs.filter((id) => id !== tabId);
+    });
+  };
+  try {
+    browser.tabs.onUpdated.addListener(onGroupChange, { properties: ["groupId"] as browser.tabs.UpdatePropertyName[] });
+  } catch {
+    // Older builds may reject the "groupId" filter; the handler ignores other changes anyway.
+    browser.tabs.onUpdated.addListener(onGroupChange);
+  }
+
+  browser.tabs.onRemoved.addListener((tabId) => {
+    signals.delete(tabId);
+    void updateSession((s) => {
+      s.autoTabs = s.autoTabs.filter((id) => id !== tabId);
+      s.optedOut = s.optedOut.filter((id) => id !== tabId);
+    });
+  });
+}
+
+/** Undo the most recent automatic grouping. */
+export async function undoLast(): Promise<void> {
+  const { lastAction } = await loadSession();
+  if (!lastAction) return;
+  const alive: number[] = [];
+  for (const id of lastAction.tabIds) if (await getTab(id)) alive.push(id);
+  if (alive.length > 0) await withSelfChange(alive, () => browser.tabs.ungroup(alive));
+  await updateSession((s) => {
+    s.autoTabs = s.autoTabs.filter((id) => !alive.includes(id));
+    delete s.lastAction;
+  });
+}
