@@ -23,6 +23,7 @@ function toInfo(t: browser.tabs.Tab): TabInfo {
     groupId: t.groupId ?? NO_GROUP,
     pinned: t.pinned,
     cookieStoreId: t.cookieStoreId,
+    discarded: t.discarded,
   };
 }
 
@@ -56,7 +57,8 @@ async function withSelfChange<T>(tabIds: number[], fn: () => Promise<T>): Promis
 
 async function apply(d: Decision, tab: TabInfo): Promise<void> {
   if (d.kind === "skip") {
-    if (d.ungroup) await withSelfChange([tab.id], () => browser.tabs.ungroup(tab.id));
+    // Re-check: the user may have moved the tab meanwhile.
+    if (d.ungroup && (await getTab(tab.id))?.groupId !== NO_GROUP) await withSelfChange([tab.id], () => browser.tabs.ungroup(tab.id));
     return;
   }
   if (d.kind === "join") {
@@ -90,13 +92,17 @@ async function process(tabId: number): Promise<void> {
   const signal: OpenerSignal = { ...nav, openerTabId: raw.openerTabId };
 
   const openerId = openerIdOf(signal);
-  if (openerId === undefined) return; // new tab / external: nothing to do, avoid extra work
-  if (signal.sourceTabId === undefined && isNewTabPage(tab.url)) {
-    tab = await waitForUrl(tabId, URL_WAIT_MS);
-    if (!tab) return;
+  if (signal.sourceTabId === undefined) {
+    // Only a new tab page may need work without an opener (taking a Ctrl+T tab out of a group).
+    if (openerId === undefined && (tab.groupId === NO_GROUP || !isNewTabPage(tab.url))) return;
+    if (tab.url === "about:blank") {
+      // Wait for a blank tab to show what it really is (new tab page or a loading URL).
+      tab = await waitForUrl(tabId, URL_WAIT_MS);
+      if (!tab) return;
+    }
   }
 
-  const opener = await getTab(openerId);
+  const opener = openerId === undefined ? undefined : await getTab(openerId);
   let openerGroup: { title: string; color: string } | undefined;
   if (opener && opener.groupId !== NO_GROUP) {
     const g = await browser.tabGroups.get(opener.groupId).catch(() => undefined);
@@ -106,6 +112,18 @@ async function process(tabId: number): Promise<void> {
   const d = decide({ config, paused, tab, signal, opener, openerGroup, optedOut: new Set(session.optedOut) });
   console.debug("Tab Stratum: decision", tabId, d);
   await apply(d, tab);
+}
+
+/** While > 0, tabs being created belong to our own restore and are not processed. */
+let selfCreating = 0;
+export async function whileCreatingTabs<T>(fn: () => Promise<T>): Promise<T> {
+  selfCreating++;
+  try {
+    return await fn();
+  } finally {
+    // tabs.onCreated for the last tab can arrive just after tabs.create resolves.
+    setTimeout(() => selfCreating--, 300);
+  }
 }
 
 /** Decisions run one at a time, so two links opened quickly from one tab share one new group. */
@@ -120,7 +138,7 @@ export function registerGroupingListeners(): void {
   });
 
   browser.tabs.onCreated.addListener((tab) => {
-    if (tab.id !== undefined) enqueue(tab.id);
+    if (tab.id !== undefined && selfCreating === 0) enqueue(tab.id);
   });
 
   const onGroupChange = (tabId: number, change: browser.tabs._OnUpdatedChangeInfo) => {

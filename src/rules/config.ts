@@ -20,6 +20,7 @@ export const DEFAULT_CONFIG: Config = {
         action: "skip",
       },
     ],
+    keepNewTabsInGroup: false,
   },
   snapshot: {
     rootFolder: "Tab Stratum",
@@ -119,6 +120,7 @@ export function parseConfig(input: Json): Config {
   if (g.enabled !== undefined && typeof g.enabled !== "boolean") out.push("grouping.enabled は true/false です");
   if (g.default !== undefined && g.default !== "group" && g.default !== "skip") out.push('grouping.default は "group" か "skip" です');
   if (g.title !== undefined && typeof g.title !== "string") out.push("grouping.title は文字列です");
+  if (g.keepNewTabsInGroup !== undefined && typeof g.keepNewTabsInGroup !== "boolean") out.push("grouping.keepNewTabsInGroup は true/false です");
   if (g.rules !== undefined && !Array.isArray(g.rules)) out.push("grouping.rules は配列です");
   if (Array.isArray(g.rules)) g.rules.forEach((r, i) => checkRule(r, `grouping.rules[${i}]`, out));
 
@@ -141,6 +143,7 @@ export function parseConfig(input: Json): Config {
       default: (g.default as "group" | "skip" | undefined) ?? d.grouping.default,
       title: (g.title as string | undefined) ?? d.grouping.title,
       rules: (g.rules as GroupingRule[] | undefined) ?? d.grouping.rules,
+      keepNewTabsInGroup: (g.keepNewTabsInGroup as boolean | undefined) ?? d.grouping.keepNewTabsInGroup,
     },
     snapshot: {
       rootFolder: ((s.rootFolder as string | undefined) ?? d.snapshot.rootFolder).trim(),

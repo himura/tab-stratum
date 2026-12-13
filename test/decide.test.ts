@@ -57,6 +57,26 @@ describe("decide", () => {
     expect(decide(input({ opener: opener({ pinned: true, groupId: 3 }) }))).toMatchObject({ kind: "join" });
     expect(decide(input({ opener: undefined }))).toMatchObject({ reason: "opener-gone" });
   });
+  describe("new tab page inside a group (browser.tabs.insertAfterCurrent)", () => {
+    const newTab = (over: Partial<TabInfo> = {}) => tab({ url: "about:newtab", groupId: 5, ...over });
+    it("takes a Ctrl+T tab out of the group, with or without openerTabId", () => {
+      expect(decide(input({ signal: {}, tab: newTab(), opener: undefined }))).toMatchObject({ kind: "skip", reason: "no-opener", ungroup: true });
+      expect(decide(input({ signal: { openerTabId: 1 }, tab: newTab() }))).toMatchObject({ kind: "skip", reason: "new-tab-page", ungroup: true });
+      expect(decide(input({ signal: { openerTabId: 1 }, tab: newTab({ url: "about:home" }) }))).toMatchObject({ ungroup: true });
+    });
+    it("leaves it when configured, paused, disabled or not loaded", () => {
+      const keep: Config = { ...config, grouping: { ...config.grouping, keepNewTabsInGroup: true } };
+      expect(decide(input({ config: keep, signal: {}, tab: newTab() }))).toMatchObject({ ungroup: false });
+      expect(decide(input({ paused: true, signal: {}, tab: newTab() }))).toMatchObject({ reason: "paused", ungroup: false });
+      expect(decide(input({ signal: {}, tab: newTab({ discarded: true }) }))).toMatchObject({ ungroup: false });
+    });
+    it("does not touch grouped tabs with a real URL and no opener (session restore, undo close)", () => {
+      expect(decide(input({ signal: {}, tab: newTab({ url: "https://restored.example/" }) }))).toMatchObject({ reason: "no-opener", ungroup: false });
+    });
+    it("still groups a link opened into about:blank by its target URL", () => {
+      expect(decide(input({ signal: { sourceTabId: 1, targetUrl: "https://other.org/" }, tab: tab({ url: "about:blank" }) })).kind).toBe("create");
+    });
+  });
   it("default skip config leaves unmatched tabs alone", () => {
     const cfg: Config = { ...config, grouping: { ...config.grouping, default: "skip" } };
     expect(decide(input({ config: cfg }))).toMatchObject({ kind: "skip", reason: "rule" });

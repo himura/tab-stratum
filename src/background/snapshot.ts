@@ -2,6 +2,7 @@
 import type { SnapshotPreview, SnapshotResult, SnapshotScope } from "../shared/messages";
 import { loadConfig } from "./state";
 import { NO_GROUP } from "./decide";
+import { whileCreatingTabs } from "./grouping";
 import {
   planGroupSnapshot,
   planRestore,
@@ -139,7 +140,11 @@ async function openTab(windowId: number, url: string, title: string, active: boo
   }
 }
 
-export async function restore(folderId: string): Promise<{ opened: number; failed: number }> {
+export function restore(folderId: string): Promise<{ opened: number; failed: number }> {
+  return whileCreatingTabs(() => restoreInner(folderId));
+}
+
+async function restoreInner(folderId: string): Promise<{ opened: number; failed: number }> {
   const [node] = await browser.bookmarks.getSubTree(folderId);
   if (!node) throw new Error("フォルダが見つかりません");
   const parent = node.parentId ? (await browser.bookmarks.get(node.parentId))[0] : undefined;

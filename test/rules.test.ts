@@ -108,14 +108,14 @@ describe("parseConfig", () => {
   it("lists every problem", () => {
     try {
       parseConfig({
-        grouping: { default: "maybe", rules: [{ when: { colour: 1, target: { host: 3 } }, action: "nope" }] },
+        grouping: { default: "maybe", keepNewTabsInGroup: "yes", rules: [{ when: { colour: 1, target: { host: 3 } }, action: "nope" }] },
         snapshot: { keepPerGroup: -1, exclude: [{ url: "/(/" }] },
       });
       expect.unreachable();
     } catch (e) {
       expect(e).toBeInstanceOf(ConfigError);
       const p = (e as ConfigError).problems;
-      expect(p.length).toBe(6);
+      expect(p.length).toBe(7);
       expect(p.join("\n")).toContain("grouping.rules[0].when.colour");
     }
   });

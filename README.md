@@ -18,6 +18,8 @@ Firefox のネイティブタブグループを、リンク元のタブ（opener
    - 別の Window に開かれたタブ
    - 自動グループから手で外したタブ・手で解散したグループのタブから開かれたタブ
    - ルールで `skip` になったタブ（グループの間に入ってしまった場合は外します）
+4. `browser.tabs.insertAfterCurrent` が `true` だと、グループ内で Ctrl+T で開いたタブを Firefox がそのグループに入れます。
+   Tab Stratum はこのタブをグループから外します。残したいときは `grouping.keepNewTabsInGroup` を `true` にします。
 
 ポップアップから一時停止と、直前の自動グループ化の取り消しができます。
 
@@ -48,6 +50,7 @@ Tab Stratum/
     "enabled": true,
     "default": "group",
     "title": "{opener.host}",
+    "keepNewTabsInGroup": false,
     "rules": [
       { "name": "動画はまとめない", "when": { "target": { "host": "*.youtube.com" } }, "action": "skip" },
       { "name": "検索結果は検索語で", "when": { "opener": { "host": ["www.google.*", "duckduckgo.com"] } }, "action": "group", "title": "{opener.query}" },

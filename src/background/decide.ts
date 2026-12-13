@@ -16,6 +16,8 @@ export interface TabInfo {
   groupId: number;
   pinned: boolean;
   cookieStoreId?: string;
+  /** Not loaded yet (e.g. restored by session restore). */
+  discarded?: boolean;
 }
 
 /** How we learned which tab opened the new one. */
@@ -78,15 +80,20 @@ export function decide(input: DecideInput): Decision {
   if (!config.grouping.enabled) return skip("disabled");
   if (input.paused) return skip("paused");
 
-  const openerId = openerIdOf(signal);
-  // Ctrl+T, bookmarks, and tabs opened from other applications have no source tab.
-  if (openerId === undefined || openerId === tab.id) return skip("no-opener");
-  if (!opener) return skip("opener-gone");
-
   const viaLink = signal.sourceTabId !== undefined;
   const url = signal.targetUrl && !isNewTabPage(signal.targetUrl) ? signal.targetUrl : tab.url;
-  // With only openerTabId to go on, a blank/new tab page means "not opened from a link".
-  if (!viaLink && isNewTabPage(url)) return skip("new-tab-page");
+  // A new tab page not opened from a link (Ctrl+T, the + button). With
+  // browser.tabs.insertAfterCurrent = true Firefox puts it next to the current
+  // tab, and inside the current tab's group; take it out unless configured to keep it.
+  if (!viaLink && isNewTabPage(url)) {
+    const ungroup = tab.groupId !== NO_GROUP && !tab.discarded && !config.grouping.keepNewTabsInGroup;
+    return skip(openerIdOf(signal) === undefined ? "no-opener" : "new-tab-page", ungroup);
+  }
+
+  const openerId = openerIdOf(signal);
+  // Bookmarks and tabs opened from other applications have no source tab.
+  if (openerId === undefined || openerId === tab.id) return skip("no-opener");
+  if (!opener) return skip("opener-gone");
 
   if (opener.windowId !== tab.windowId) return skip("different-window");
   if (input.optedOut.has(opener.id)) return skip("opener-opted-out", viaLink && tab.groupId !== NO_GROUP);

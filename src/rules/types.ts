@@ -44,6 +44,11 @@ export interface Config {
     /** Title template used when the matching rule has none. */
     title: string;
     rules: GroupingRule[];
+    /**
+     * Leave a new tab page (Ctrl+T) in the group Firefox put it in
+     * (happens with browser.tabs.insertAfterCurrent = true). Default false: take it out.
+     */
+    keepNewTabsInGroup: boolean;
   };
   snapshot: {
     /** Folder name of the root under "Other Bookmarks". */
