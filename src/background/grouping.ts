@@ -1,5 +1,5 @@
 /** Automatic grouping: listens to tab events and applies `decide()`. */
-import { decide, isNewTabPage, NO_GROUP, openerIdOf, type Decision, type OpenerSignal, type TabInfo } from "./decide";
+import { decide, NO_GROUP, openerIdOf, type Decision, type OpenerSignal, type TabInfo } from "./decide";
 import { isPaused, loadConfig, loadSession, updateSession } from "./state";
 
 /** How long to wait after tabs.onCreated for the navigation-target event (their order is not guaranteed). */
@@ -93,13 +93,14 @@ async function process(tabId: number): Promise<void> {
 
   const openerId = openerIdOf(signal);
   if (signal.sourceTabId === undefined) {
-    // Only a new tab page may need work without an opener (taking a Ctrl+T tab out of a group).
-    if (openerId === undefined && (tab.groupId === NO_GROUP || !isNewTabPage(tab.url))) return;
+    // Without an opener there is only work if Firefox put the tab into a group.
+    if (openerId === undefined && tab.groupId === NO_GROUP) return markSeen(tabId);
     if (tab.url === "about:blank") {
       // Wait for a blank tab to show what it really is (new tab page or a loading URL).
       tab = await waitForUrl(tabId, URL_WAIT_MS);
       if (!tab) return;
     }
+    if (openerId === undefined) tab.fresh = await isFresh(tabId);
   }
 
   const opener = openerId === undefined ? undefined : await getTab(openerId);
@@ -112,6 +113,32 @@ async function process(tabId: number): Promise<void> {
   const d = decide({ config, paused, tab, signal, opener, openerGroup, optedOut: new Set(session.optedOut) });
   console.debug("Tab Stratum: decision", tabId, d);
   await apply(d, tab);
+  await markSeen(tabId);
+}
+
+// ---- Telling new tabs from restored ones ----
+//
+// sessions.setTabValue survives session restore and "Reopen Closed Tab", so a
+// tab that carries our mark was seen before and is being brought back.
+
+const SEEN_KEY = "seen";
+/** Right after browser start, session restore creates tabs; leave them alone. */
+const STARTUP_GRACE_MS = 10_000;
+let startupUntil = 0;
+
+async function markSeen(tabId: number): Promise<void> {
+  await browser.sessions.setTabValue(tabId, SEEN_KEY, true).catch(() => undefined);
+}
+
+async function isFresh(tabId: number): Promise<boolean> {
+  if (Date.now() < startupUntil) return false;
+  const v = await browser.sessions.getTabValue(tabId, SEEN_KEY).catch(() => undefined);
+  return v === undefined;
+}
+
+async function markAllSeen(): Promise<void> {
+  const tabs = await browser.tabs.query({});
+  await Promise.all(tabs.map((t) => (t.id !== undefined ? markSeen(t.id) : undefined)));
 }
 
 /** While > 0, tabs being created belong to our own restore and are not processed. */
@@ -133,12 +160,20 @@ function enqueue(tabId: number): void {
 }
 
 export function registerGroupingListeners(): void {
+  browser.runtime.onStartup.addListener(() => {
+    startupUntil = Date.now() + STARTUP_GRACE_MS;
+    setTimeout(() => void markAllSeen(), STARTUP_GRACE_MS);
+  });
+  browser.runtime.onInstalled.addListener(() => void markAllSeen());
+
   browser.webNavigation.onCreatedNavigationTarget.addListener((details) => {
     signals.set(details.tabId, { sourceTabId: details.sourceTabId, targetUrl: details.url });
   });
 
   browser.tabs.onCreated.addListener((tab) => {
-    if (tab.id !== undefined && selfCreating === 0) enqueue(tab.id);
+    if (tab.id === undefined) return;
+    if (selfCreating === 0) enqueue(tab.id);
+    else void markSeen(tab.id);
   });
 
   const onGroupChange = (tabId: number, change: browser.tabs._OnUpdatedChangeInfo) => {

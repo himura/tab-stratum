@@ -70,8 +70,17 @@ describe("decide", () => {
       expect(decide(input({ paused: true, signal: {}, tab: newTab() }))).toMatchObject({ reason: "paused", ungroup: false });
       expect(decide(input({ signal: {}, tab: newTab({ discarded: true }) }))).toMatchObject({ ungroup: false });
     });
-    it("does not touch grouped tabs with a real URL and no opener (session restore, undo close)", () => {
+    it("does not touch grouped tabs with a real URL and no opener that were restored (session restore, undo close)", () => {
       expect(decide(input({ signal: {}, tab: newTab({ url: "https://restored.example/" }) }))).toMatchObject({ reason: "no-opener", ungroup: false });
+      expect(decide(input({ signal: {}, tab: newTab({ url: "https://restored.example/", fresh: false }) }))).toMatchObject({ ungroup: false });
+    });
+    it("takes a fresh tab opened from another application out of the group", () => {
+      const ext = newTab({ url: "https://from-mail.example/", fresh: true });
+      expect(decide(input({ signal: {}, tab: ext, opener: undefined }))).toMatchObject({ reason: "no-opener", ungroup: true });
+      const keep: Config = { ...config, grouping: { ...config.grouping, keepNewTabsInGroup: true } };
+      expect(decide(input({ config: keep, signal: {}, tab: ext }))).toMatchObject({ ungroup: false });
+      expect(decide(input({ paused: true, signal: {}, tab: ext }))).toMatchObject({ ungroup: false });
+      expect(decide(input({ signal: {}, tab: { ...ext, groupId: -1 } }))).toMatchObject({ ungroup: false });
     });
     it("still groups a link opened into about:blank by its target URL", () => {
       expect(decide(input({ signal: { sourceTabId: 1, targetUrl: "https://other.org/" }, tab: tab({ url: "about:blank" }) })).kind).toBe("create");

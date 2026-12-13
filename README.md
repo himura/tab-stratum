@@ -18,8 +18,8 @@ Firefox のネイティブタブグループを、リンク元のタブ（opener
    - 別の Window に開かれたタブ
    - 自動グループから手で外したタブ・手で解散したグループのタブから開かれたタブ
    - ルールで `skip` になったタブ（グループの間に入ってしまった場合は外します）
-4. `browser.tabs.insertAfterCurrent` が `true` だと、グループ内で Ctrl+T で開いたタブを Firefox がそのグループに入れます。
-   Tab Stratum はこのタブをグループから外します。残したいときは `grouping.keepNewTabsInGroup` を `true` にします。
+4. `browser.tabs.insertAfterCurrent` が `true` だと、グループ内で Ctrl+T で開いたタブや外部アプリから開いたタブを、Firefox がそのグループに入れます。
+   Tab Stratum はこれらのタブをグループから外します。セッション復元や「閉じたタブを開き直す」で戻ったタブは、元のグループのまま残します。残したいときは `grouping.keepNewTabsInGroup` を `true` にします。
 
 ポップアップから一時停止と、直前の自動グループ化の取り消しができます。
 

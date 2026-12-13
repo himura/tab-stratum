@@ -45,8 +45,9 @@ export interface Config {
     title: string;
     rules: GroupingRule[];
     /**
-     * Leave a new tab page (Ctrl+T) in the group Firefox put it in
-     * (happens with browser.tabs.insertAfterCurrent = true). Default false: take it out.
+     * Leave a tab not opened from a link (Ctrl+T, or from another application)
+     * in the group Firefox put it in (happens with browser.tabs.insertAfterCurrent = true).
+     * Default false: take it out.
      */
     keepNewTabsInGroup: boolean;
   };

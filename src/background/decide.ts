@@ -18,6 +18,11 @@ export interface TabInfo {
   cookieStoreId?: string;
   /** Not loaded yet (e.g. restored by session restore). */
   discarded?: boolean;
+  /**
+   * The tab is newly opened, not brought back by session restore or
+   * "Reopen Closed Tab" (those keep their group on purpose).
+   */
+  fresh?: boolean;
 }
 
 /** How we learned which tab opened the new one. */
@@ -91,8 +96,13 @@ export function decide(input: DecideInput): Decision {
   }
 
   const openerId = openerIdOf(signal);
-  // Bookmarks and tabs opened from other applications have no source tab.
-  if (openerId === undefined || openerId === tab.id) return skip("no-opener");
+  // Bookmarks and tabs opened from other applications have no source tab. With
+  // browser.tabs.insertAfterCurrent = true Firefox also puts those inside the
+  // current tab's group; take a fresh one out (restored tabs keep their group).
+  if (openerId === undefined || openerId === tab.id) {
+    const ungroup = tab.groupId !== NO_GROUP && tab.fresh === true && !tab.discarded && !config.grouping.keepNewTabsInGroup;
+    return skip("no-opener", ungroup);
+  }
   if (!opener) return skip("opener-gone");
 
   if (opener.windowId !== tab.windowId) return skip("different-window");
