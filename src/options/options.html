@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="../shared/style.css">
+  <title>Tab Stratum の設定</title>
+</head>
+<body class="options">
+  <h1>Tab Stratum の設定</h1>
+  <p class="note">
+    ルールは上から順に評価され、最初にマッチしたものが使われます。どれにもマッチしなければ
+    <code>grouping.default</code> の動作になります。書き方は
+    <a href="https://github.com/himura/tab-stratum#readme" target="_blank" rel="noopener">README</a> を参照してください。
+  </p>
+  <textarea id="config" spellcheck="false" rows="32"></textarea>
+  <div class="row">
+    <button id="save">保存</button>
+    <button id="reset">既定に戻す</button>
+    <span id="status" class="note" role="status"></span>
+  </div>
+  <ul id="problems" class="problems"></ul>
+  <script src="options.js"></script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+{
+  "name": "tab-stratum",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Firefox extension: opener-based automatic tab grouping and bookmark snapshots",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "lint:ext": "web-ext lint --source-dir dist",
+    "start": "web-ext run --source-dir dist",
+    "package": "npm run build && web-ext build --source-dir dist --artifacts-dir artifacts --overwrite-dest"
+  },
+  "devDependencies": {
+    "@types/firefox-webext-browser": "^143.0.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2",
+    "web-ext": "^10.8.0"
+  }
+}

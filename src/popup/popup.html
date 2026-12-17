@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="../shared/style.css">
+  <title>Tab Stratum</title>
+</head>
+<body class="popup">
+  <section>
+    <h1>自動グループ化</h1>
+    <label class="row"><input type="checkbox" id="paused"> 一時停止する</label>
+    <p id="disabled-note" class="note" hidden>設定で無効になっています（grouping.enabled）。</p>
+    <div class="row">
+      <span id="last-action" class="note">直前の自動グループ化はありません</span>
+      <button id="undo" disabled>取り消す</button>
+    </div>
+  </section>
+  <section>
+    <h1>スナップショット</h1>
+    <button class="snap" data-kind="group" disabled>このグループ<span class="count"></span></button>
+    <button class="snap" data-kind="window">この Window<span class="count"></span></button>
+    <button class="snap" data-kind="session">すべての Window<span class="count"></span></button>
+    <label class="row"><input type="checkbox" id="close"> 保存したタブを閉じる</label>
+    <p id="result" class="note" role="status"></p>
+  </section>
+  <footer><a href="#" id="open-options">ルールと設定</a></footer>
+  <script src="popup.js"></script>
+</body>
+</html>
