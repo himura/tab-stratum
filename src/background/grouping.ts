@@ -1,5 +1,5 @@
 /** Automatic grouping: listens to tab events and applies `decide()`. */
-import { decide, NO_GROUP, openerIdOf, type Decision, type OpenerSignal, type TabInfo } from "./decide";
+import { decide, isNewTabPage, NO_GROUP, openerIdOf, type Decision, type OpenerSignal, type TabInfo } from "./decide";
 import { isPaused, loadConfig, loadSession, updateSession } from "./state";
 
 /** How long to wait after tabs.onCreated for the navigation-target event (their order is not guaranteed). */
@@ -100,7 +100,7 @@ async function process(tabId: number): Promise<void> {
       tab = await waitForUrl(tabId, URL_WAIT_MS);
       if (!tab) return;
     }
-    if (openerId === undefined) tab.fresh = await isFresh(tabId);
+    if (openerId === undefined && !isNewTabPage(tab.url)) tab.fresh = await isFresh(tabId);
   }
 
   const opener = openerId === undefined ? undefined : await getTab(openerId);
@@ -126,14 +126,45 @@ const SEEN_KEY = "seen";
 const STARTUP_GRACE_MS = 10_000;
 let startupUntil = 0;
 
+/**
+ * browser.sessions is missing when the "sessions" permission was not granted
+ * (for example an update that added it and was not accepted yet). Never let
+ * that break grouping: the marks are an extra, not a requirement.
+ */
+function sessionsApi(): typeof browser.sessions | undefined {
+  return (browser as { sessions?: typeof browser.sessions }).sessions;
+}
+
+let warnedNoSessions = false;
+function warnNoSessions(): void {
+  if (warnedNoSessions) return;
+  warnedNoSessions = true;
+  console.warn("Tab Stratum: sessions API unavailable; restored tabs cannot be told from new ones");
+}
+
 async function markSeen(tabId: number): Promise<void> {
-  await browser.sessions.setTabValue(tabId, SEEN_KEY, true).catch(() => undefined);
+  const api = sessionsApi();
+  if (!api) return warnNoSessions();
+  try {
+    await api.setTabValue(tabId, SEEN_KEY, true);
+  } catch {
+    /* tab gone */
+  }
 }
 
 async function isFresh(tabId: number): Promise<boolean> {
   if (Date.now() < startupUntil) return false;
-  const v = await browser.sessions.getTabValue(tabId, SEEN_KEY).catch(() => undefined);
-  return v === undefined;
+  const api = sessionsApi();
+  if (!api) {
+    warnNoSessions();
+    // Without marks, treat the tab as new outside the startup window.
+    return true;
+  }
+  try {
+    return (await api.getTabValue(tabId, SEEN_KEY)) === undefined;
+  } catch {
+    return true;
+  }
 }
 
 async function markAllSeen(): Promise<void> {
@@ -155,8 +186,16 @@ export async function whileCreatingTabs<T>(fn: () => Promise<T>): Promise<T> {
 
 /** Decisions run one at a time, so two links opened quickly from one tab share one new group. */
 let queue: Promise<void> = Promise.resolve();
+const PROCESS_TIMEOUT_MS = 5000;
 function enqueue(tabId: number): void {
-  queue = queue.then(() => process(tabId)).catch((e) => console.error("Tab Stratum: grouping failed", e));
+  queue = queue
+    .then(() =>
+      Promise.race([
+        process(tabId),
+        delay(PROCESS_TIMEOUT_MS).then(() => console.warn("Tab Stratum: decision timed out for tab", tabId)),
+      ]),
+    )
+    .catch((e) => console.error("Tab Stratum: grouping failed", e));
 }
 
 export function registerGroupingListeners(): void {
