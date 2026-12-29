@@ -1,8 +1,8 @@
-import type { Config, GroupingRule, SnapshotExcludeRule } from "./types";
+import type { Config, GroupingRule, TidyExcludeRule } from "./types";
 import { compilePattern } from "./match";
 
 export const DEFAULT_CONFIG: Config = {
-  version: 1,
+  version: 2,
   grouping: {
     enabled: true,
     default: "group",
@@ -22,11 +22,11 @@ export const DEFAULT_CONFIG: Config = {
     ],
     keepNewTabsInGroup: false,
   },
-  snapshot: {
+  tidy: {
     rootFolder: "Tab Stratum",
     deviceName: "",
-    keepPerGroup: 10,
-    exclude: [{ url: "about:*" }, { url: "moz-extension:*" }],
+    keepHistory: 10,
+    exclude: [{ url: "about:*" }, { url: "moz-extension:*" }, { pinned: true }],
   },
 };
 
@@ -108,12 +108,13 @@ function checkRule(r: Json, path: string, out: string[]): void {
 export function parseConfig(input: Json): Config {
   const out: string[] = [];
   if (!isObj(input)) throw new ConfigError(["設定は JSON オブジェクトにしてください"]);
-  if (input.version !== undefined && input.version !== 1) out.push("version は 1 です");
+  if (input.version !== undefined && input.version !== 2) out.push("version は 2 です");
 
   const g = input.grouping === undefined ? {} : input.grouping;
-  const s = input.snapshot === undefined ? {} : input.snapshot;
+  const s = input.tidy === undefined ? {} : input.tidy;
+  if (input.snapshot !== undefined) out.push("snapshot は tidy に変わりました");
   if (!isObj(g)) out.push("grouping はオブジェクトです");
-  if (!isObj(s)) out.push("snapshot はオブジェクトです");
+  if (!isObj(s)) out.push("tidy はオブジェクトです");
   if (!isObj(g) || !isObj(s)) throw new ConfigError(out);
 
   const d = DEFAULT_CONFIG;
@@ -124,20 +125,20 @@ export function parseConfig(input: Json): Config {
   if (g.rules !== undefined && !Array.isArray(g.rules)) out.push("grouping.rules は配列です");
   if (Array.isArray(g.rules)) g.rules.forEach((r, i) => checkRule(r, `grouping.rules[${i}]`, out));
 
-  if (s.rootFolder !== undefined && (typeof s.rootFolder !== "string" || s.rootFolder.trim() === "")) out.push("snapshot.rootFolder は空でない文字列です");
-  if (s.deviceName !== undefined && typeof s.deviceName !== "string") out.push("snapshot.deviceName は文字列です");
-  if (s.keepPerGroup !== undefined && !(Number.isInteger(s.keepPerGroup) && (s.keepPerGroup as number) >= 0)) out.push("snapshot.keepPerGroup は 0 以上の整数です");
-  if (s.exclude !== undefined && !Array.isArray(s.exclude)) out.push("snapshot.exclude は配列です");
+  if (s.rootFolder !== undefined && (typeof s.rootFolder !== "string" || s.rootFolder.trim() === "")) out.push("tidy.rootFolder は空でない文字列です");
+  if (s.deviceName !== undefined && typeof s.deviceName !== "string") out.push("tidy.deviceName は文字列です");
+  if (s.keepHistory !== undefined && !(Number.isInteger(s.keepHistory) && (s.keepHistory as number) >= 0)) out.push("tidy.keepHistory は 0 以上の整数です");
+  if (s.exclude !== undefined && !Array.isArray(s.exclude)) out.push("tidy.exclude は配列です");
   if (Array.isArray(s.exclude)) {
     s.exclude.forEach((r, i) => {
-      checkTabCondition(r, `snapshot.exclude[${i}]`, out);
-      if (isObj(r) && r.pinned !== undefined && typeof r.pinned !== "boolean") out.push(`snapshot.exclude[${i}].pinned は true/false です`);
+      checkTabCondition(r, `tidy.exclude[${i}]`, out);
+      if (isObj(r) && r.pinned !== undefined && typeof r.pinned !== "boolean") out.push(`tidy.exclude[${i}].pinned は true/false です`);
     });
   }
   if (out.length > 0) throw new ConfigError(out);
 
   return {
-    version: 1,
+    version: 2,
     grouping: {
       enabled: (g.enabled as boolean | undefined) ?? d.grouping.enabled,
       default: (g.default as "group" | "skip" | undefined) ?? d.grouping.default,
@@ -145,11 +146,11 @@ export function parseConfig(input: Json): Config {
       rules: (g.rules as GroupingRule[] | undefined) ?? d.grouping.rules,
       keepNewTabsInGroup: (g.keepNewTabsInGroup as boolean | undefined) ?? d.grouping.keepNewTabsInGroup,
     },
-    snapshot: {
-      rootFolder: ((s.rootFolder as string | undefined) ?? d.snapshot.rootFolder).trim(),
-      deviceName: (s.deviceName as string | undefined) ?? d.snapshot.deviceName,
-      keepPerGroup: (s.keepPerGroup as number | undefined) ?? d.snapshot.keepPerGroup,
-      exclude: (s.exclude as SnapshotExcludeRule[] | undefined) ?? d.snapshot.exclude,
+    tidy: {
+      rootFolder: ((s.rootFolder as string | undefined) ?? d.tidy.rootFolder).trim(),
+      deviceName: (s.deviceName as string | undefined) ?? d.tidy.deviceName,
+      keepHistory: (s.keepHistory as number | undefined) ?? d.tidy.keepHistory,
+      exclude: (s.exclude as TidyExcludeRule[] | undefined) ?? d.tidy.exclude,
     },
   };
 }

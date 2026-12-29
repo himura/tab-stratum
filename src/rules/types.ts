@@ -31,12 +31,12 @@ export interface GroupingRule {
   title?: string;
 }
 
-export interface SnapshotExcludeRule extends TabCondition {
+export interface TidyExcludeRule extends TabCondition {
   pinned?: boolean;
 }
 
 export interface Config {
-  version: 1;
+  version: 2;
   grouping: {
     enabled: boolean;
     /** Action when no rule matches. */
@@ -51,14 +51,15 @@ export interface Config {
      */
     keepNewTabsInGroup: boolean;
   };
-  snapshot: {
+  tidy: {
     /** Folder name of the root under "Other Bookmarks". */
     rootFolder: string;
-    /** Name of this device, written into snapshot folder names. */
+    /** Name of this device, written into Unsorted folder names. */
     deviceName: string;
-    /** How many snapshots of the same group to keep (0 = unlimited). */
-    keepPerGroup: number;
-    exclude: SnapshotExcludeRule[];
+    /** How many earlier states of a project to keep in local history (0 = none). */
+    keepHistory: number;
+    /** Tabs that are neither saved nor closed. */
+    exclude: TidyExcludeRule[];
   };
 }
 

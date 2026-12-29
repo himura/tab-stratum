@@ -6,7 +6,16 @@ body.options h1 { font-size: 18px; }
 section { border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); padding-bottom: 8px; }
 .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
 .note { color: color-mix(in srgb, currentColor 65%, transparent); margin: 4px 0; flex: 1; }
-button.snap { display: block; width: 100%; text-align: left; margin: 4px 0; padding: 6px 8px; }
 footer { padding-top: 8px; }
 textarea { width: 100%; box-sizing: border-box; font: 12px ui-monospace, monospace; }
 .problems { color: #c50042; }
+body.popup { width: 340px; max-height: 560px; overflow-y: auto; }
+button.scope { display: block; width: 100%; text-align: left; margin: 4px 0; padding: 6px 8px; }
+details.project > summary { display: flex; align-items: center; gap: 4px; padding: 3px 0; cursor: default; }
+details.project > summary .name { max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+details.project > summary .note { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+details.section { margin-top: 6px; }
+ul.tabs { list-style: none; margin: 0 0 4px 18px; padding: 0; }
+ul.tabs li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 1px 0; }
+.row.end { justify-content: flex-end; }
+[hidden] { display: none !important; }

@@ -6,24 +6,45 @@
   <title>Tab Stratum</title>
 </head>
 <body class="popup">
-  <section>
-    <h1>自動グループ化</h1>
-    <label class="row"><input type="checkbox" id="paused"> 一時停止する</label>
-    <p id="disabled-note" class="note" hidden>設定で無効になっています（grouping.enabled）。</p>
-    <div class="row">
-      <span id="last-action" class="note">直前の自動グループ化はありません</span>
-      <button id="undo" disabled>取り消す</button>
+  <div id="main">
+    <section>
+      <h1>自動グループ化</h1>
+      <label class="row"><input type="checkbox" id="paused"> 一時停止する</label>
+      <p id="disabled-note" class="note" hidden>設定で無効になっています（grouping.enabled）。</p>
+      <div class="row">
+        <span id="last-action" class="note">直前の自動グループ化はありません</span>
+        <button id="undo" disabled>取り消す</button>
+      </div>
+    </section>
+    <section>
+      <h1>片付ける</h1>
+      <button class="scope" data-kind="group" disabled>このグループ…</button>
+      <button class="scope" data-kind="window">この Window…</button>
+      <button class="scope" data-kind="all">すべての Window…</button>
+      <div class="row">
+        <span id="result" class="note" role="status"></span>
+        <button id="undo-tidy" hidden>元に戻す</button>
+      </div>
+    </section>
+    <section>
+      <h1>プロジェクト</h1>
+      <div id="projects"><p class="note">保存したプロジェクトはまだありません</p></div>
+    </section>
+    <footer><a href="#" id="open-options">ルールと設定</a></footer>
+  </div>
+
+  <div id="confirm" hidden>
+    <h1 id="confirm-title">片付ける</h1>
+    <div id="targets"></div>
+    <p id="summary" class="note"></p>
+    <label class="row"><input type="checkbox" id="close" checked> 保存したタブを閉じる</label>
+    <label class="row"><input type="checkbox" id="done"> 完了にする（Done へ移す）</label>
+    <p id="confirm-error" class="problems" role="alert"></p>
+    <div class="row end">
+      <button id="cancel">キャンセル</button>
+      <button id="go" class="primary">片付ける</button>
     </div>
-  </section>
-  <section>
-    <h1>スナップショット</h1>
-    <button class="snap" data-kind="group" disabled>このグループ<span class="count"></span></button>
-    <button class="snap" data-kind="window">この Window<span class="count"></span></button>
-    <button class="snap" data-kind="session">すべての Window<span class="count"></span></button>
-    <label class="row"><input type="checkbox" id="close"> 保存したタブを閉じる</label>
-    <p id="result" class="note" role="status"></p>
-  </section>
-  <footer><a href="#" id="open-options">ルールと設定</a></footer>
+  </div>
   <script src="popup.js"></script>
 </body>
 </html>

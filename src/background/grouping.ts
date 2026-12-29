@@ -1,6 +1,7 @@
 /** Automatic grouping: listens to tab events and applies `decide()`. */
 import { decide, isNewTabPage, NO_GROUP, openerIdOf, type Decision, type OpenerSignal, type TabInfo } from "./decide";
 import { isPaused, loadConfig, loadSession, updateSession } from "./state";
+import { adoptTab } from "./project-marks";
 
 /** How long to wait after tabs.onCreated for the navigation-target event (their order is not guaranteed). */
 const SETTLE_MS = 150;
@@ -65,6 +66,7 @@ async function apply(d: Decision, tab: TabInfo): Promise<void> {
     if (tab.groupId !== d.groupId) {
       await withSelfChange([tab.id], () => browser.tabs.group({ groupId: d.groupId, tabIds: [tab.id] }));
     }
+    await adoptTab(tab.id, d.groupId).catch(() => undefined);
     await updateSession((s) => {
       s.autoTabs.push(tab.id);
       s.lastAction = { kind: "join", tabIds: [tab.id], description: `既存グループに追加 (${d.verdict.decidedBy})` };

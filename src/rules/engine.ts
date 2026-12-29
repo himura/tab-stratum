@@ -4,7 +4,7 @@ import type {
   GroupingCondition,
   GroupingContext,
   GroupingVerdict,
-  SnapshotExcludeRule,
+  TidyExcludeRule,
   TabFacts,
 } from "./types";
 
@@ -64,7 +64,7 @@ export function evaluateGrouping(config: Config, ctx: GroupingContext): Grouping
   return { action: g.default, title: expandTitle(g.title, ctx), decidedBy: "default" };
 }
 
-export function isExcludedFromSnapshot(rules: SnapshotExcludeRule[], tab: TabFacts): boolean {
+export function isExcludedFromTidy(rules: TidyExcludeRule[], tab: TabFacts): boolean {
   return rules.some((r) => {
     if (r.host === undefined && r.url === undefined && r.pinned === undefined) return false;
     if (r.pinned !== undefined && (tab.pinned ?? false) !== r.pinned) return false;

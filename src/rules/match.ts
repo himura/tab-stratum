@@ -1,4 +1,4 @@
-/** Pattern helpers shared by the grouping rules and the snapshot exclusions. */
+/** Pattern helpers shared by the grouping rules and the tidy exclusions. */
 
 import type { StringOrList, TabCondition, TabFacts } from "./types";
 
