@@ -335,6 +335,18 @@ describe("restore", () => {
     expect(env.urls(`${R}/Projects/調査`)).toEqual(["https://b/"]);
   });
 
+  it("never removes bookmarks from a folder outside the root, even after a full restore", async () => {
+    const mine = (await env.b.bookmarks.create({ parentId: "unfiled_____", title: "My links" })).id;
+    await env.b.bookmarks.create({ parentId: mine, url: "https://x/", title: "X" });
+    await env.b.bookmarks.create({ parentId: mine, url: "https://y/", title: "Y" });
+    await p.restore(mine);
+    const x = [...env.tabs.values()].find((t) => t.url === "https://x/")!;
+    env.tabs.delete(x.id);
+    env.addTab(50, "https://z/", x.groupId);
+    await p.tidy({ kind: "group", groupId: x.groupId }, opts());
+    expect(env.urls("My links")).toEqual(["https://y/", "https://z/", "https://x/"]);
+  });
+
   it("restoring a done project moves it back to Projects", async () => {
     await p.restore(projectId());
     await p.tidy({ kind: "group", groupId: [...env.groups.keys()][0]! }, opts({ done: true }));

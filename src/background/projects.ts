@@ -63,6 +63,25 @@ async function sectionId(config: Config, name: string, create: boolean): Promise
   return root ? findChildFolder(root, name) : undefined;
 }
 
+/**
+ * Whether a folder lies under the root folder. Folders outside it are the
+ * user's own (restored from the bookmark menu): tidy adds to them but never removes.
+ */
+async function isUnderRoot(config: Config, id: string): Promise<boolean> {
+  const root = await findChildFolder(OTHER_BOOKMARKS, config.tidy.rootFolder);
+  if (!root) return false;
+  let cur: string | undefined = id;
+  try {
+    while (cur !== undefined) {
+      if (cur === root) return true;
+      cur = (await browser.bookmarks.get(cur))[0]?.parentId;
+    }
+  } catch {
+    /* folder gone */
+  }
+  return false;
+}
+
 async function folderExists(id: string): Promise<boolean> {
   try {
     const [n] = await browser.bookmarks.get(id);
@@ -221,7 +240,7 @@ export async function tidy(scope: TidyScope, opts: TidyOptions): Promise<TidyRes
       const state = (local[folderId] ??= {});
       const wasFull = created || state.full === true;
       const existing = await browser.bookmarks.getChildren(folderId);
-      const update = planFolderUpdate(existing.map(toChild), desired, { removeMissing: wasFull, openUrls: target.openUrls });
+      const update = planFolderUpdate(existing.map(toChild), desired, { removeMissing: wasFull && (created || (await isUnderRoot(config, folderId))), openUrls: target.openUrls });
       if (update.changesContent && !created) {
         state.history = pushHistory(state.history ?? [], { at: now.getTime(), items: itemsOf(existing) }, config.tidy.keepHistory);
       }
