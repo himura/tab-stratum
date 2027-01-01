@@ -1,12 +1,14 @@
 /** Background event page: wires listeners, menus, commands and messages. */
 import { serve } from "../shared/messages";
 import type { TidyScope } from "../shared/types";
+import { getFocus, registerFocusListeners, setFocus, toggleFocus } from "./focus";
 import { registerGroupingListeners, undoLast } from "./grouping";
 import { canUndoTidy, listProjects, previewTidy, restore, tidy, undoTidy } from "./projects";
 import { isPaused, loadConfig, loadConfigText, loadSession, resetConfig, saveConfigText, setPaused } from "./state";
 import { NO_GROUP } from "./decide";
 
 registerGroupingListeners();
+registerFocusListeners();
 
 // ---- Context menus (created on install; Firefox keeps them across event-page restarts) ----
 
@@ -75,7 +77,9 @@ browser.menus.onShown.addListener((info, tab) => {
 
 browser.commands.onCommand.addListener((command, tab) => {
   if (command === "toggle-pause") void isPaused().then((p) => setPaused(!p));
-  else if (command === "tidy-all") askToTidy({ kind: "all" });
+  else if (command === "toggle-focus") {
+    if (tab?.windowId !== undefined) void toggleFocus(tab.windowId, tab.groupId ?? NO_GROUP).catch((e) => console.error("Tab Stratum: cannot change the focus", e));
+  } else if (command === "tidy-all") askToTidy({ kind: "all" });
   else if (command === "tidy-window" && tab?.windowId !== undefined) askToTidy({ kind: "window", windowId: tab.windowId });
   else if (command === "tidy-group" && tab && (tab.groupId ?? NO_GROUP) !== NO_GROUP) askToTidy({ kind: "group", groupId: tab.groupId! });
 });
@@ -97,6 +101,8 @@ serve({
   },
   setPaused: ({ paused }) => setPaused(paused),
   undoLast,
+  getFocus: ({ windowId }) => getFocus(windowId),
+  setFocus: ({ windowId, groupId }) => setFocus(windowId, groupId),
   previewTidy: ({ scope }) => previewTidy(scope),
   tidy: ({ scope, skipTabIds, close, done }) => tidy(scope, { skipTabIds, close, done }),
   undoTidy,

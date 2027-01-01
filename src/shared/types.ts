@@ -80,6 +80,12 @@ export interface RestoreResult {
   focused: boolean;
 }
 
+/** The focused group of a window. */
+export interface FocusInfo {
+  groupId: number;
+  title: string;
+}
+
 export interface StatusInfo {
   enabled: boolean;
   paused: boolean;

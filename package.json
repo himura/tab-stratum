@@ -1,6 +1,6 @@
 {
   "name": "tab-stratum",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Firefox extension: opener-based automatic tab grouping; tidy projects into bookmarks",
   "type": "module",

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Tab Stratum",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "リンク元のタブで自動的にタブグループを作り、プロジェクトとしてブックマークに記録して片付けます。",
   "browser_specific_settings": {
     "gecko": {
@@ -42,6 +42,9 @@
     "96": "icons/icon.svg"
   },
   "commands": {
+    "toggle-focus": {
+      "description": "現在のタブのグループにフォーカス / 解除"
+    },
     "tidy-group": {
       "description": "現在のグループを片付ける"
     },
