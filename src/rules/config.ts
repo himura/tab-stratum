@@ -1,4 +1,4 @@
-import type { Config, GroupingRule, TidyExcludeRule } from "./types";
+import { OPENED, type Config, type GroupingRule, type TidyExcludeRule } from "./types";
 import { compilePattern } from "./match";
 
 export const DEFAULT_CONFIG: Config = {
@@ -20,7 +20,6 @@ export const DEFAULT_CONFIG: Config = {
         action: "skip",
       },
     ],
-    keepNewTabsInGroup: false,
   },
   tidy: {
     rootFolder: "Tab Stratum",
@@ -70,7 +69,7 @@ function checkTabCondition(v: Json, path: string, out: string[]): void {
   checkStringList(v.url, `${path}.url`, out, true);
 }
 
-const KNOWN_WHEN = new Set(["target", "opener", "sameSite", "sameContainer", "openerGroup"]);
+const KNOWN_WHEN = new Set(["target", "opener", "sameSite", "sameContainer", "openerGroup", "opened", "focused"]);
 
 function checkRule(r: Json, path: string, out: string[]): void {
   if (!isObj(r)) {
@@ -87,8 +86,13 @@ function checkRule(r: Json, path: string, out: string[]): void {
   for (const k of Object.keys(r.when)) if (!KNOWN_WHEN.has(k)) out.push(`${path}.when.${k} は未知の条件です`);
   checkTabCondition(r.when.target, `${path}.when.target`, out);
   checkTabCondition(r.when.opener, `${path}.when.opener`, out);
-  for (const k of ["sameSite", "sameContainer"] as const) {
+  for (const k of ["sameSite", "sameContainer", "focused"] as const) {
     if (r.when[k] !== undefined && typeof r.when[k] !== "boolean") out.push(`${path}.when.${k} は true/false です`);
+  }
+  const opened = r.when.opened;
+  if (opened !== undefined) {
+    const list: Json[] = Array.isArray(opened) ? opened : [opened];
+    if (!list.every((v) => OPENED.some((o) => o === v))) out.push(`${path}.when.opened は ${OPENED.map((o) => `"${o}"`).join("、")} のどれか（または配列）です`);
   }
   const og = r.when.openerGroup;
   if (og !== undefined) {
@@ -121,7 +125,6 @@ export function parseConfig(input: Json): Config {
   if (g.enabled !== undefined && typeof g.enabled !== "boolean") out.push("grouping.enabled は true/false です");
   if (g.default !== undefined && g.default !== "group" && g.default !== "skip") out.push('grouping.default は "group" か "skip" です');
   if (g.title !== undefined && typeof g.title !== "string") out.push("grouping.title は文字列です");
-  if (g.keepNewTabsInGroup !== undefined && typeof g.keepNewTabsInGroup !== "boolean") out.push("grouping.keepNewTabsInGroup は true/false です");
   if (g.rules !== undefined && !Array.isArray(g.rules)) out.push("grouping.rules は配列です");
   if (Array.isArray(g.rules)) g.rules.forEach((r, i) => checkRule(r, `grouping.rules[${i}]`, out));
 
@@ -144,7 +147,6 @@ export function parseConfig(input: Json): Config {
       default: (g.default as "group" | "skip" | undefined) ?? d.grouping.default,
       title: (g.title as string | undefined) ?? d.grouping.title,
       rules: (g.rules as GroupingRule[] | undefined) ?? d.grouping.rules,
-      keepNewTabsInGroup: (g.keepNewTabsInGroup as boolean | undefined) ?? d.grouping.keepNewTabsInGroup,
     },
     tidy: {
       rootFolder: ((s.rootFolder as string | undefined) ?? d.tidy.rootFolder).trim(),

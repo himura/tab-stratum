@@ -19,9 +19,26 @@ Firefox のネイティブタブグループを、リンク元のタブ（opener
    - 自動グループから手で外したタブ・手で解散したグループのタブから開かれたタブ
    - ルールで `skip` になったタブ（グループの間に入ってしまった場合は外します）
 4. `browser.tabs.insertAfterCurrent` が `true` だと、グループ内で Ctrl+T で開いたタブや外部アプリから開いたタブを、Firefox がそのグループに入れます。
-   Tab Stratum はこれらのタブをグループから外します。セッション復元や「閉じたタブを開き直す」で戻ったタブは、元のグループのまま残します。残したいときは `grouping.keepNewTabsInGroup` を `true` にします。
+   Tab Stratum はこれらのタブをグループから外します。セッション復元や「閉じたタブを開き直す」で戻ったタブは、元のグループのまま残します。グループに入れたいときはフォーカスを使います。
 
 ポップアップから一時停止と、直前の自動グループ化の取り消しができます。
+
+### フォーカス
+
+1 つのグループにフォーカスすると、元のタブがないタブ（Ctrl+T、外部アプリ、ブックマークから開いたタブ）もそのグループに入ります。
+会議中に資料を探すときなど、開くタブを全部同じプロジェクトにまとめたいときに使います。
+
+- ポップアップか、ショートカット「現在のタブのグループにフォーカス / 解除」（`about:addons` で設定）で切り替えます。まだ保存していないグループにもフォーカスできます。
+- フォーカスは Window ごとに 1 グループです。フォーカス中の Window では、ツールバーのアイコンに ● が付きます。
+- リンクから開いたタブは、フォーカス中でも元のタブのグループに入ります。
+- Ctrl+T のタブはいったんグループに入れ、最初のページの URL が決まったときに一度だけルールを確かめます。`skip` に当てはまれば外します。
+- 解除されるのは、手で解除したとき、そのグループを片付けて閉じたとき、グループがなくなったとき、Firefox を再起動したときです。
+- 自動グループ化を一時停止している間は、フォーカスも働きません。
+
+### 開いた元のタブの記録
+
+各タブについて、どのタブから開いたかと、開いた時刻を記録します。あとで一覧ページから、枝ごとまとめて別のプロジェクトに移すために使います（一覧ページはまだありません）。
+記録はこの端末の中だけにあり、タブを閉じるか Firefox を再起動すると消えます。途中のタブを閉じたときは、その子を 1 つ上のタブにつなぎ直します。
 
 ### 片付ける
 
@@ -72,8 +89,8 @@ Tab Stratum/
     "enabled": true,
     "default": "group",
     "title": "{opener.host}",
-    "keepNewTabsInGroup": false,
     "rules": [
+      { "name": "認証画面はプロジェクトに入れない", "when": { "focused": true, "target": { "host": ["accounts.google.com", "login.microsoftonline.com"] } }, "action": "skip" },
       { "name": "動画はまとめない", "when": { "target": { "host": "*.youtube.com" } }, "action": "skip" },
       { "name": "検索結果は検索語で", "when": { "opener": { "host": ["www.google.*", "duckduckgo.com"] } }, "action": "group", "title": "{opener.query}" },
       { "name": "別サイトへのリンクはまとめない", "when": { "sameSite": false }, "action": "skip" }
@@ -97,8 +114,11 @@ Tab Stratum/
 | `sameSite` | 元のタブと同じサイト（登録ドメイン）か |
 | `sameContainer` | 同じコンテナ（Multi-Account Containers）か |
 | `openerGroup` | 元のタブのグループ: `grouped`（true/false）、`title`、`color` |
+| `opened` | 開かれ方。`link`（リンク、`window.open`）、`newtab`（Ctrl+T）、`external`（外部アプリ、ブックマークなど） |
+| `focused` | フォーカス中のグループに入れようとしているか |
 
 1 つの条件に複数の項目を書くと AND、配列で書いた値は OR です。
+元のタブがないタブ（`newtab` と `external`）は、フォーカス中だけルールで判定します。元のタブについての条件（`opener`、`sameSite`、`sameContainer`、`openerGroup`）には当てはまりません。どのルールにも当てはまらなければ、`grouping.default` に関係なくフォーカス中のグループに入れます。
 
 | `action` | 動作 |
 | --- | --- |

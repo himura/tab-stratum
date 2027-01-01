@@ -17,6 +17,13 @@ interface SessionState {
   /** Tabs the user took out of an automatic group (or whose group they dissolved). */
   optedOut: number[];
   lastAction?: LastAction;
+  /** Focused group of each window (windowId -> groupId). */
+  focus: Record<number, number>;
+  /**
+   * New tab pages put into the focused group before their URL was known
+   * (tabId -> groupId). The rules look at them once, at the first real URL.
+   */
+  provisional: Record<number, number>;
 }
 
 const SESSION_KEY = "state";
@@ -24,7 +31,13 @@ const SESSION_KEY = "state";
 export async function loadSession(): Promise<SessionState> {
   const got = await browser.storage.session.get(SESSION_KEY);
   const s = got[SESSION_KEY] as Partial<SessionState> | undefined;
-  return { autoTabs: s?.autoTabs ?? [], optedOut: s?.optedOut ?? [], ...(s?.lastAction ? { lastAction: s.lastAction } : {}) };
+  return {
+    autoTabs: s?.autoTabs ?? [],
+    optedOut: s?.optedOut ?? [],
+    focus: s?.focus ?? {},
+    provisional: s?.provisional ?? {},
+    ...(s?.lastAction ? { lastAction: s.lastAction } : {}),
+  };
 }
 
 /** Serialize read-modify-write updates of the session state. */

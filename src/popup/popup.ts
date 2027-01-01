@@ -22,6 +22,33 @@ async function refreshStatus(): Promise<TidyScope | undefined> {
   return s.pendingScope;
 }
 
+/** Focus of this window: Ctrl+T and tabs from other applications go into that group. */
+async function refreshFocus(): Promise<void> {
+  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+  if (tab?.windowId === undefined) return;
+  const windowId = tab.windowId;
+  const groupId = tab.groupId ?? NO_GROUP;
+  const focus = await send("getFocus", { windowId });
+  $("#focus-state").textContent = focus
+    ? `「${focus.title || "無題のグループ"}」にフォーカス中。新しいタブや外部から開いたタブもこのグループに入ります。`
+    : "フォーカスすると、新しいタブや外部から開いたタブもそのグループに入ります。";
+  const set = $<HTMLButtonElement>("#focus-set");
+  set.hidden = focus?.groupId === groupId;
+  set.disabled = groupId === NO_GROUP;
+  const clear = $<HTMLButtonElement>("#focus-clear");
+  clear.hidden = !focus;
+  const change = async (next: number | null) => {
+    try {
+      await send("setFocus", { windowId, groupId: next });
+      await refreshFocus();
+    } catch (e) {
+      $("#focus-state").textContent = `フォーカスを変えられませんでした: ${(e as Error).message}`;
+    }
+  };
+  set.onclick = () => void change(groupId);
+  clear.onclick = () => void change(null);
+}
+
 async function scopes(): Promise<Record<string, TidyScope | undefined>> {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   const gid = tab?.groupId ?? NO_GROUP;
@@ -151,7 +178,7 @@ $("#go").addEventListener("click", async () => {
     });
     showMain();
     $("#result").textContent = `${r.saved} 枚をブックマークに保存しました` + (r.closed > 0 ? `（${r.closed} 枚を閉じました）` : "");
-    await Promise.all([refreshStatus(), refreshProjects(), refreshScopeButtons()]);
+    await Promise.all([refreshStatus(), refreshProjects(), refreshScopeButtons(), refreshFocus()]);
   } catch (e) {
     $("#confirm-error").textContent = (e as Error).message;
     go.disabled = false;
@@ -189,5 +216,6 @@ $("#open-options").addEventListener("click", (e) => {
 });
 
 void refreshScopeButtons();
+void refreshFocus();
 void refreshProjects();
 void refreshStatus().then((pending) => (pending ? showConfirm(pending) : undefined));

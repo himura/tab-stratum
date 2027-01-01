@@ -7,6 +7,8 @@ import type { Config, GroupingContext } from "../src/rules/types";
 const ctx = (target: string, opener: string, extra: Partial<GroupingContext> = {}): GroupingContext => ({
   target: { url: target },
   opener: { url: opener, title: "Opener title" },
+  opened: "link",
+  focused: false,
   ...extra,
 });
 
@@ -62,6 +64,8 @@ describe("evaluateGrouping", () => {
     const v = evaluateGrouping(c2, {
       target: { url: "https://b.com", cookieStoreId: "firefox-container-1" },
       opener: { url: "https://a.com", cookieStoreId: "firefox-default" },
+      opened: "link",
+      focused: false,
     });
     expect(v.action).toBe("skip");
   });
@@ -69,6 +73,21 @@ describe("evaluateGrouping", () => {
     const cfg = withRules([{ when: { openerGroup: { title: "Work*" } }, action: "skip" }]);
     expect(evaluateGrouping(cfg, ctx("https://b", "https://a", { openerGroup: { title: "Work stuff", color: "blue" } })).action).toBe("skip");
     expect(evaluateGrouping(cfg, ctx("https://b", "https://a")).action).toBe("group");
+  });
+  it("opened and focused conditions", () => {
+    const auth = withRules([{ name: "auth", when: { focused: true, target: { host: "login.example" } }, action: "skip" }]);
+    expect(evaluateGrouping(auth, ctx("https://login.example/", "https://a", { focused: true })).action).toBe("skip");
+    expect(evaluateGrouping(auth, ctx("https://login.example/", "https://a")).action).toBe("group");
+    const byOpened = withRules([{ when: { opened: ["newtab", "external"] }, action: "skip" }]);
+    expect(evaluateGrouping(byOpened, ctx("https://b", "https://a")).action).toBe("group");
+    expect(evaluateGrouping(byOpened, { target: { url: "https://b" }, opened: "external", focused: true }).action).toBe("skip");
+  });
+  it("without an opener, conditions about the opener never match and default: skip does not apply", () => {
+    const c: GroupingContext = { target: { url: "https://b" }, opened: "external", focused: true };
+    for (const when of [{ sameSite: false }, { sameContainer: false }, { openerGroup: { grouped: false } }, { opener: { host: "*" } }]) {
+      expect(evaluateGrouping(withRules([{ when, action: "skip" }], "skip"), c)).toMatchObject({ action: "group", decidedBy: "focus" });
+    }
+    expect(evaluateGrouping(withRules([{ when: {}, action: "skip" }]), c).action).toBe("skip");
   });
   it("expands title templates and falls back to the host", () => {
     const c = ctx("https://b.com", "https://www.google.com/search?q=tab%20groups");
@@ -108,14 +127,14 @@ describe("parseConfig", () => {
   it("lists every problem", () => {
     try {
       parseConfig({
-        grouping: { default: "maybe", keepNewTabsInGroup: "yes", rules: [{ when: { colour: 1, target: { host: 3 } }, action: "nope" }] },
+        grouping: { default: "maybe", rules: [{ when: { colour: 1, opened: "popup", focused: "yes", target: { host: 3 } }, action: "nope" }] },
         tidy: { keepHistory: -1, exclude: [{ url: "/(/" }] },
       });
       expect.unreachable();
     } catch (e) {
       expect(e).toBeInstanceOf(ConfigError);
       const p = (e as ConfigError).problems;
-      expect(p.length).toBe(7);
+      expect(p.length).toBe(8);
       expect(p.join("\n")).toContain("grouping.rules[0].when.colour");
     }
   });

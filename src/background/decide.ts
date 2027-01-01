@@ -1,7 +1,7 @@
 /**
  * Pure decision logic for automatic grouping (no browser calls), so it can be
- * unit-tested. See the design doc's flow: opener known? -> new tab page? ->
- * rules -> join the opener's group or create one.
+ * unit-tested. A tab with an opener follows the rules into the opener's group
+ * (or a new one); a tab without one goes into the focused group or none.
  */
 import { evaluateGrouping } from "../rules/engine";
 import type { Config, GroupFacts, GroupingVerdict } from "../rules/types";
@@ -43,6 +43,8 @@ export interface DecideInput {
   /** The opener tab, if it still exists. */
   opener?: TabInfo;
   openerGroup?: GroupFacts;
+  /** The focused group of the tab's window. */
+  focusGroupId?: number;
   /** Tabs the user removed from an automatic group; they never seed a new one. */
   optedOut: ReadonlySet<number>;
 }
@@ -60,7 +62,8 @@ export type SkipReason =
 
 export type Decision =
   | { kind: "skip"; reason: SkipReason; ungroup: boolean; verdict?: GroupingVerdict }
-  | { kind: "join"; groupId: number; verdict: GroupingVerdict }
+  /** `provisional`: the URL was not known yet; the rules are checked when it is. */
+  | { kind: "join"; groupId: number; verdict: GroupingVerdict; provisional: boolean }
   | { kind: "create"; openerTabId: number; title: string; verdict: GroupingVerdict };
 
 const NEW_TAB_PAGES = new Set(["about:newtab", "about:home", "about:blank", "about:privatebrowsing"]);
@@ -87,21 +90,25 @@ export function decide(input: DecideInput): Decision {
 
   const viaLink = signal.sourceTabId !== undefined;
   const url = signal.targetUrl && !isNewTabPage(signal.targetUrl) ? signal.targetUrl : tab.url;
-  // A new tab page not opened from a link (Ctrl+T, the + button). With
-  // browser.tabs.insertAfterCurrent = true Firefox puts it next to the current
-  // tab, and inside the current tab's group; take it out unless configured to keep it.
-  if (!viaLink && isNewTabPage(url)) {
-    const ungroup = tab.groupId !== NO_GROUP && !tab.discarded && !config.grouping.keepNewTabsInGroup;
-    return skip(openerIdOf(signal) === undefined ? "no-opener" : "new-tab-page", ungroup);
-  }
-
+  const target = { url, title: tab.title, cookieStoreId: tab.cookieStoreId, pinned: tab.pinned };
   const openerId = openerIdOf(signal);
-  // Bookmarks and tabs opened from other applications have no source tab. With
-  // browser.tabs.insertAfterCurrent = true Firefox also puts those inside the
-  // current tab's group; take a fresh one out (restored tabs keep their group).
-  if (openerId === undefined || openerId === tab.id) {
-    const ungroup = tab.groupId !== NO_GROUP && tab.fresh === true && !tab.discarded && !config.grouping.keepNewTabsInGroup;
-    return skip("no-opener", ungroup);
+  const isNewTab = !viaLink && isNewTabPage(url);
+
+  // No opener: a new tab page (Ctrl+T, the + button), or a page opened from a
+  // bookmark or another application. These go into the focused group, if any.
+  if (isNewTab || openerId === undefined || openerId === tab.id) {
+    const grouped = tab.groupId !== NO_GROUP && !tab.discarded;
+    if (input.focusGroupId !== undefined && tab.fresh && !tab.discarded && !tab.pinned) {
+      const groupId = input.focusGroupId;
+      // The URL is not known yet: join now, and let recheckFocused() look at the rules later.
+      if (isNewTab) return { kind: "join", groupId, verdict: { action: "group", title: "", decidedBy: "focus" }, provisional: true };
+      const verdict = evaluateGrouping(config, { target, opened: "external", focused: true });
+      return verdict.action === "skip" ? skip("rule", grouped, verdict) : { kind: "join", groupId, verdict, provisional: false };
+    }
+    // With browser.tabs.insertAfterCurrent = true Firefox puts the tab next to the
+    // current one, and inside its group; take it out. Restored tabs keep their group.
+    if (isNewTab) return skip(openerId === undefined ? "no-opener" : "new-tab-page", grouped);
+    return skip("no-opener", grouped && tab.fresh === true);
   }
   if (!opener) return skip("opener-gone");
 
@@ -109,15 +116,23 @@ export function decide(input: DecideInput): Decision {
   if (input.optedOut.has(opener.id)) return skip("opener-opted-out", viaLink && tab.groupId !== NO_GROUP);
 
   const verdict = evaluateGrouping(config, {
-    target: { url, title: tab.title, cookieStoreId: tab.cookieStoreId, pinned: tab.pinned },
+    target,
     opener: { url: opener.url, title: opener.title, cookieStoreId: opener.cookieStoreId, pinned: opener.pinned },
     ...(input.openerGroup ? { openerGroup: input.openerGroup } : {}),
+    opened: "link",
+    focused: opener.groupId !== NO_GROUP && opener.groupId === input.focusGroupId,
   });
   // A skipped link tab may have been dropped into a group by its position; take it out.
   if (verdict.action === "skip") return skip("rule", tab.groupId !== NO_GROUP, verdict);
 
-  if (opener.groupId !== NO_GROUP) return { kind: "join", groupId: opener.groupId, verdict };
+  if (opener.groupId !== NO_GROUP) return { kind: "join", groupId: opener.groupId, verdict, provisional: false };
   // tabs.group() unpins tabs, so a pinned opener never seeds a group.
   if (opener.pinned) return skip("pinned-opener");
   return { kind: "create", openerTabId: opener.id, title: verdict.title, verdict };
+}
+
+/** A new tab page that joined the focused group got its first real URL: may it stay? */
+export function recheckFocused(config: Config, tab: TabInfo): GroupingVerdict {
+  const target = { url: tab.url, title: tab.title, cookieStoreId: tab.cookieStoreId, pinned: tab.pinned };
+  return evaluateGrouping(config, { target, opened: "newtab", focused: true });
 }

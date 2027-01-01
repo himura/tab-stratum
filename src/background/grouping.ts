@@ -1,7 +1,9 @@
 /** Automatic grouping: listens to tab events and applies `decide()`. */
-import { decide, isNewTabPage, NO_GROUP, openerIdOf, type Decision, type OpenerSignal, type TabInfo } from "./decide";
+import { decide, isNewTabPage, NO_GROUP, openerIdOf, recheckFocused, type Decision, type OpenerSignal, type TabInfo } from "./decide";
 import { isPaused, loadConfig, loadSession, updateSession } from "./state";
-import { adoptTab } from "./project-marks";
+import { adoptTab, setProjectMark } from "./project-marks";
+import { getFocus } from "./focus";
+import { forgetOpener, recordOpener } from "./openers";
 
 /** How long to wait after tabs.onCreated for the navigation-target event (their order is not guaranteed). */
 const SETTLE_MS = 150;
@@ -69,7 +71,8 @@ async function apply(d: Decision, tab: TabInfo): Promise<void> {
     await adoptTab(tab.id, d.groupId).catch(() => undefined);
     await updateSession((s) => {
       s.autoTabs.push(tab.id);
-      s.lastAction = { kind: "join", tabIds: [tab.id], description: `既存グループに追加 (${d.verdict.decidedBy})` };
+      if (d.provisional) s.provisional[tab.id] = d.groupId;
+      s.lastAction = { kind: "join", tabIds: [tab.id], description: d.verdict.decidedBy === "focus" ? "フォーカス中のグループに追加" : `既存グループに追加 (${d.verdict.decidedBy})` };
     });
     return;
   }
@@ -84,7 +87,7 @@ async function apply(d: Decision, tab: TabInfo): Promise<void> {
   });
 }
 
-async function process(tabId: number): Promise<void> {
+async function process(tabId: number, openedAt: number): Promise<void> {
   await delay(SETTLE_MS);
   const raw = await browser.tabs.get(tabId).catch(() => undefined);
   const nav = signals.get(tabId);
@@ -94,16 +97,28 @@ async function process(tabId: number): Promise<void> {
   const signal: OpenerSignal = { ...nav, openerTabId: raw.openerTabId };
 
   const openerId = openerIdOf(signal);
-  if (signal.sourceTabId === undefined) {
-    // Without an opener there is only work if Firefox put the tab into a group.
-    if (openerId === undefined && tab.groupId === NO_GROUP) return markSeen(tabId);
+  const focusGroupId = (await getFocus(tab.windowId))?.groupId;
+  const viaLink = signal.sourceTabId !== undefined;
+  const fresh = viaLink || (await isFresh(tabId));
+  const record = (id?: number) =>
+    recordOpener(tabId, { openedAt, ...(id !== undefined && id !== tabId ? { openerId: id } : {}) }).catch((e) =>
+      console.warn("Tab Stratum: cannot record the opener", e),
+    );
+  if (!viaLink) {
+    // Without an opener there is only work if Firefox put the tab into a group, or a group is focused.
+    if (openerId === undefined && tab.groupId === NO_GROUP && focusGroupId === undefined) {
+      if (fresh) await record();
+      return markSeen(tabId);
+    }
     if (tab.url === "about:blank") {
       // Wait for a blank tab to show what it really is (new tab page or a loading URL).
       tab = await waitForUrl(tabId, URL_WAIT_MS);
       if (!tab) return;
     }
-    if (openerId === undefined && !isNewTabPage(tab.url)) tab.fresh = await isFresh(tabId);
   }
+  tab.fresh = fresh;
+  // Restored tabs are not recorded. A new tab page may name the current tab as its opener; it was not opened from it.
+  if (fresh) await record(!viaLink && isNewTabPage(tab.url) ? undefined : openerId);
 
   const opener = openerId === undefined ? undefined : await getTab(openerId);
   let openerGroup: { title: string; color: string } | undefined;
@@ -112,10 +127,34 @@ async function process(tabId: number): Promise<void> {
     if (g) openerGroup = { title: g.title ?? "", color: g.color };
   }
   const [config, paused, session] = await Promise.all([loadConfig(), isPaused(), loadSession()]);
-  const d = decide({ config, paused, tab, signal, opener, openerGroup, optedOut: new Set(session.optedOut) });
+  const d = decide({ config, paused, tab, signal, opener, openerGroup, focusGroupId, optedOut: new Set(session.optedOut) });
   console.debug("Tab Stratum: decision", tabId, d);
   await apply(d, tab);
   await markSeen(tabId);
+}
+
+/** A new tab page in the focused group left for its first real URL: apply the rules, once. */
+async function recheck(tabId: number): Promise<void> {
+  const groupId = (await loadSession()).provisional[tabId];
+  if (groupId === undefined) return;
+  const tab = await getTab(tabId);
+  if (tab && isNewTabPage(tab.url)) return;
+  await updateSession((s) => {
+    delete s.provisional[tabId];
+  });
+  // Moved by the user meanwhile: leave it where it is.
+  if (!tab || tab.groupId !== groupId) return;
+  const [config, paused] = await Promise.all([loadConfig(), isPaused()]);
+  if (paused || !config.grouping.enabled) return;
+  const verdict = recheckFocused(config, tab);
+  console.debug("Tab Stratum: recheck", tabId, verdict);
+  if (verdict.action !== "skip") return;
+  await withSelfChange([tabId], () => browser.tabs.ungroup(tabId));
+  await setProjectMark(tabId, undefined);
+  await updateSession((s) => {
+    s.autoTabs = s.autoTabs.filter((id) => id !== tabId);
+    if (s.lastAction?.tabIds.every((id) => id === tabId)) delete s.lastAction;
+  });
 }
 
 // ---- Telling new tabs from restored ones ----
@@ -127,6 +166,7 @@ const SEEN_KEY = "seen";
 /** Right after browser start, session restore creates tabs; leave them alone. */
 const STARTUP_GRACE_MS = 10_000;
 let startupUntil = 0;
+const SESSIONS_TIMEOUT_MS = 1000;
 
 /**
  * browser.sessions is missing when the "sessions" permission was not granted
@@ -163,7 +203,8 @@ async function isFresh(tabId: number): Promise<boolean> {
     return true;
   }
   try {
-    return (await api.getTabValue(tabId, SEEN_KEY)) === undefined;
+    // An API that never answers must not stop the decision.
+    return (await Promise.race([api.getTabValue(tabId, SEEN_KEY), delay(SESSIONS_TIMEOUT_MS)])) === undefined;
   } catch {
     return true;
   }
@@ -186,14 +227,14 @@ export async function whileCreatingTabs<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Decisions run one at a time, so two links opened quickly from one tab share one new group. */
+/** Work runs one at a time, so two links opened quickly from one tab share one new group. */
 let queue: Promise<void> = Promise.resolve();
 const PROCESS_TIMEOUT_MS = 5000;
-function enqueue(tabId: number): void {
+function enqueue(tabId: number, work: () => Promise<void>): void {
   queue = queue
     .then(() =>
       Promise.race([
-        process(tabId),
+        work(),
         delay(PROCESS_TIMEOUT_MS).then(() => console.warn("Tab Stratum: decision timed out for tab", tabId)),
       ]),
     )
@@ -213,9 +254,21 @@ export function registerGroupingListeners(): void {
 
   browser.tabs.onCreated.addListener((tab) => {
     if (tab.id === undefined) return;
-    if (selfCreating === 0) enqueue(tab.id);
+    if (selfCreating === 0) {
+      const id = tab.id;
+      const openedAt = Date.now();
+      enqueue(id, () => process(id, openedAt));
+    }
     else void markSeen(tab.id);
   });
+
+  // Queued behind the decision for the tab, which may still be running.
+  browser.tabs.onUpdated.addListener(
+    (tabId, change) => {
+      if (change.url !== undefined && !isNewTabPage(change.url)) enqueue(tabId, () => recheck(tabId));
+    },
+    { properties: ["url"] },
+  );
 
   const onGroupChange = (tabId: number, change: browser.tabs._OnUpdatedChangeInfo) => {
     // groupId is missing from @types/firefox-webext-browser's changeInfo.
@@ -235,7 +288,9 @@ export function registerGroupingListeners(): void {
 
   browser.tabs.onRemoved.addListener((tabId) => {
     signals.delete(tabId);
+    void forgetOpener(tabId);
     void updateSession((s) => {
+      delete s.provisional[tabId];
       s.autoTabs = s.autoTabs.filter((id) => id !== tabId);
       s.optedOut = s.optedOut.filter((id) => id !== tabId);
     });

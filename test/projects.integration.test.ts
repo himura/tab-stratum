@@ -169,6 +169,16 @@ describe("tidy", () => {
     expect(list.projects.map((x) => [x.title, x.open, x.items.length])).toEqual([["調査", false, 2]]);
   });
 
+  it("ends the focus on a group that was tidied away, but not on one that was only saved", async () => {
+    const { setFocus, getFocus } = await import("../src/background/focus");
+    await setFocus(1, 10);
+    await p.tidy({ kind: "group", groupId: 10 }, opts({ close: false }));
+    expect(await getFocus(1)).toMatchObject({ groupId: 10 });
+    await p.tidy({ kind: "group", groupId: 10 }, opts({ skipTabIds: [2] }));
+    expect(env.groups.has(10)).toBe(true);
+    expect(await getFocus(1)).toBeNull();
+  });
+
   it("closes nothing when a bookmark did not get written", async () => {
     env.fail.createUrl = "https://b/";
     await expect(p.tidy({ kind: "all" }, opts())).rejects.toThrow(/保存できませんでした/);

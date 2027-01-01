@@ -4,6 +4,7 @@
  */
 import type { ProjectList, ProjectNode, RestoreResult, TidyOptions, TidyPreview, TidyResult } from "../shared/types";
 import type { Config } from "../rules/types";
+import { clearFocusOf } from "./focus";
 import { whileCreatingTabs } from "./grouping";
 import { getProjectMark, loadGroupMap, setGroupProject, setProjectMark } from "./project-marks";
 import {
@@ -296,6 +297,7 @@ export async function tidy(scope: TidyScope, opts: TidyOptions): Promise<TidyRes
         if (inWindow.length > 0 && inWindow.every((t) => closing.has(t.id))) await browser.tabs.create({ windowId });
       }
     });
+    await clearFocusOf(written.flatMap(({ target }) => target.groupId ?? []));
     await browser.tabs.remove([...closing]);
     closed = closing.size;
     await browser.storage.session.set({ [UNDO_KEY]: undo });

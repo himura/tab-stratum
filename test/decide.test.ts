@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decide, type DecideInput, type TabInfo } from "../src/background/decide";
+import { decide, recheckFocused, type DecideInput, type TabInfo } from "../src/background/decide";
 import { DEFAULT_CONFIG } from "../src/rules/config";
 import type { Config } from "../src/rules/types";
 
@@ -64,9 +64,7 @@ describe("decide", () => {
       expect(decide(input({ signal: { openerTabId: 1 }, tab: newTab() }))).toMatchObject({ kind: "skip", reason: "new-tab-page", ungroup: true });
       expect(decide(input({ signal: { openerTabId: 1 }, tab: newTab({ url: "about:home" }) }))).toMatchObject({ ungroup: true });
     });
-    it("leaves it when configured, paused, disabled or not loaded", () => {
-      const keep: Config = { ...config, grouping: { ...config.grouping, keepNewTabsInGroup: true } };
-      expect(decide(input({ config: keep, signal: {}, tab: newTab() }))).toMatchObject({ ungroup: false });
+    it("leaves it when paused or not loaded", () => {
       expect(decide(input({ paused: true, signal: {}, tab: newTab() }))).toMatchObject({ reason: "paused", ungroup: false });
       expect(decide(input({ signal: {}, tab: newTab({ discarded: true }) }))).toMatchObject({ ungroup: false });
     });
@@ -77,13 +75,44 @@ describe("decide", () => {
     it("takes a fresh tab opened from another application out of the group", () => {
       const ext = newTab({ url: "https://from-mail.example/", fresh: true });
       expect(decide(input({ signal: {}, tab: ext, opener: undefined }))).toMatchObject({ reason: "no-opener", ungroup: true });
-      const keep: Config = { ...config, grouping: { ...config.grouping, keepNewTabsInGroup: true } };
-      expect(decide(input({ config: keep, signal: {}, tab: ext }))).toMatchObject({ ungroup: false });
       expect(decide(input({ paused: true, signal: {}, tab: ext }))).toMatchObject({ ungroup: false });
       expect(decide(input({ signal: {}, tab: { ...ext, groupId: -1 } }))).toMatchObject({ ungroup: false });
     });
     it("still groups a link opened into about:blank by its target URL", () => {
       expect(decide(input({ signal: { sourceTabId: 1, targetUrl: "https://other.org/" }, tab: tab({ url: "about:blank" }) })).kind).toBe("create");
+    });
+  });
+  describe("focused group", () => {
+    const focus = (over: Partial<DecideInput>) => decide(input({ signal: {}, opener: undefined, focusGroupId: 8, ...over }));
+    const skipAuth: Config = { ...config, grouping: { ...config.grouping, rules: [{ when: { focused: true, target: { host: "login.example" } }, action: "skip" }] } };
+    it("takes in new tabs, until their URL is known", () => {
+      const t = tab({ url: "about:newtab", fresh: true });
+      expect(focus({ tab: t })).toMatchObject({ kind: "join", groupId: 8, provisional: true });
+      expect(focus({ tab: t, signal: { openerTabId: 1 }, opener: opener() })).toMatchObject({ kind: "join", groupId: 8 });
+      // Put into another group by its position: the focused group wins.
+      expect(focus({ tab: { ...t, groupId: 5 } })).toMatchObject({ kind: "join", groupId: 8 });
+      expect(recheckFocused(skipAuth, tab({ url: "https://login.example/" })).action).toBe("skip");
+      expect(recheckFocused(skipAuth, tab({ url: "https://docs.example/" })).action).toBe("group");
+    });
+    it("takes in tabs from other applications unless a rule skips them", () => {
+      const ext = tab({ url: "https://mail.example/", fresh: true });
+      expect(focus({ tab: ext })).toMatchObject({ kind: "join", groupId: 8, provisional: false });
+      const auth = { ...ext, url: "https://login.example/" };
+      expect(focus({ tab: auth, config: skipAuth })).toMatchObject({ reason: "rule", ungroup: false });
+      expect(focus({ tab: { ...auth, groupId: 8 }, config: skipAuth })).toMatchObject({ reason: "rule", ungroup: true });
+    });
+    it("leaves restored and pinned tabs, and everything while paused", () => {
+      expect(focus({ tab: tab({ url: "https://restored.example/", groupId: 5 }) })).toMatchObject({ kind: "skip", ungroup: false });
+      expect(focus({ tab: tab({ url: "https://a.example/", fresh: true, pinned: true }) }).kind).toBe("skip");
+      expect(focus({ tab: tab({ url: "about:newtab", fresh: true }), paused: true })).toMatchObject({ reason: "paused" });
+    });
+    it("does not change where links go", () => {
+      expect(decide(input({ focusGroupId: 8, opener: opener({ groupId: 7 }) }))).toMatchObject({ kind: "join", groupId: 7 });
+      expect(decide(input({ focusGroupId: 8 })).kind).toBe("create");
+      expect(decide(input({ focusGroupId: 8, opener: opener({ pinned: true }) }))).toMatchObject({ reason: "pinned-opener" });
+      const signal = { sourceTabId: 1, targetUrl: "https://login.example/" };
+      expect(decide(input({ config: skipAuth, signal, focusGroupId: 8, opener: opener({ groupId: 8 }) }))).toMatchObject({ reason: "rule" });
+      expect(decide(input({ config: skipAuth, signal, focusGroupId: 8, opener: opener({ groupId: 7 }) }))).toMatchObject({ kind: "join" });
     });
   });
   it("default skip config leaves unmatched tabs alone", () => {

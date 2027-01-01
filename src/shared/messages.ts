@@ -5,12 +5,15 @@
  * and what it answers. Both ends are checked against it, so a missing handler,
  * a wrong argument or a wrong answer is a compile error, not a runtime surprise.
  */
-import type { ProjectList, RestoreResult, StatusInfo, TidyOptions, TidyPreview, TidyResult, TidyScope } from "./types";
+import type { FocusInfo, ProjectList, RestoreResult, StatusInfo, TidyOptions, TidyPreview, TidyResult, TidyScope } from "./types";
 
 export interface Api {
   status(): StatusInfo;
   setPaused(req: { paused: boolean }): void;
   undoLast(): void;
+  getFocus(req: { windowId: number }): FocusInfo | null;
+  /** Focus a group of the window; null ends the focus. */
+  setFocus(req: { windowId: number; groupId: number | null }): void;
   previewTidy(req: { scope: TidyScope }): TidyPreview;
   tidy(req: { scope: TidyScope } & TidyOptions): TidyResult;
   undoTidy(): { opened: number };
