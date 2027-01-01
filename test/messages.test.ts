@@ -23,3 +23,38 @@ describe("messages", () => {
     expect(listener("restore")).toBeUndefined();
   });
 });
+
+/**
+ * Compile-time checks, verified by `npm run typecheck`: each line marked
+ * @ts-expect-error must be an error, or the type check fails.
+ */
+export function typeChecks(all: Handlers): void {
+  // A handler that is missing.
+  // @ts-expect-error
+  const missing: Handlers = { ...all, restore: undefined };
+  // A handler that answers with the wrong shape.
+  // @ts-expect-error
+  const wrongAnswer: Handlers = { ...all, getConfigText: async () => ({ txt: "" }) };
+  // A handler that expects arguments the message does not carry.
+  // @ts-expect-error
+  const wrongArgs: Handlers = { ...all, setPaused: async (req: { on: boolean }) => void req };
+  // A handler for a message that is not in the Api.
+  // @ts-expect-error
+  const unknownHandler: Handlers = { ...all, snapshot: async () => undefined };
+  void [missing, wrongAnswer, wrongArgs, unknownHandler];
+
+  // @ts-expect-error unknown message
+  void send("snapshot");
+  // @ts-expect-error missing argument
+  void send("restore");
+  // @ts-expect-error wrong argument
+  void send("setPaused", { paused: "yes" });
+  // @ts-expect-error no argument expected
+  void send("status", {});
+  void send("restore", { folderId: "f" }).then((r) => {
+    const n: number = r.opened;
+    // @ts-expect-error the answer of restore has no `text`
+    void r.text;
+    void n;
+  });
+}
