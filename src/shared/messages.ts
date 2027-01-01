@@ -1,51 +1,50 @@
-/** Messages between the popup/options pages and the background script. */
-import type { FolderKind } from "../background/snapshot-plan";
+/**
+ * Typed messages between the pages (popup, options) and the background script.
+ *
+ * `Api` is the single description of every message: its name, what it takes
+ * and what it answers. Both ends are checked against it, so a missing handler,
+ * a wrong argument or a wrong answer is a compile error, not a runtime surprise.
+ */
+import type { ProjectList, RestoreResult, StatusInfo, TidyOptions, TidyPreview, TidyResult, TidyScope } from "./types";
 
-export type SnapshotScope = { kind: "group"; groupId: number } | { kind: "window"; windowId: number } | { kind: "session" };
-
-export interface SnapshotPreview {
-  kind: FolderKind;
-  saved: number;
-  excluded: { title: string; url: string }[];
+export interface Api {
+  status(): StatusInfo;
+  setPaused(req: { paused: boolean }): void;
+  undoLast(): void;
+  previewTidy(req: { scope: TidyScope }): TidyPreview;
+  tidy(req: { scope: TidyScope } & TidyOptions): TidyResult;
+  undoTidy(): { opened: number };
+  listProjects(): ProjectList;
+  restore(req: { folderId: string; urls?: string[] }): RestoreResult;
+  getConfigText(): { text: string };
+  saveConfigText(req: { text: string }): { ok: true } | { ok: false; problems: string[] };
+  resetConfig(): void;
 }
 
-export interface SnapshotResult extends SnapshotPreview {
-  folderId: string;
-  closed: number;
+/** What the background must implement: one function per message, no more, no fewer. */
+export type Handlers = { [K in keyof Api]: (...args: Parameters<Api[K]>) => Promise<ReturnType<Api[K]>> };
+
+interface Envelope {
+  type: string;
+  args: unknown[];
 }
 
-export interface StatusInfo {
-  enabled: boolean;
-  paused: boolean;
-  canUndo: boolean;
-  lastAction?: string;
+/** Call the background from a page. */
+export async function send<K extends keyof Api>(type: K, ...args: Parameters<Api[K]>): Promise<ReturnType<Api[K]>> {
+  const envelope: Envelope = { type, args };
+  return (await browser.runtime.sendMessage(envelope)) as ReturnType<Api[K]>;
 }
 
-export type Request =
-  | { type: "status" }
-  | { type: "setPaused"; paused: boolean }
-  | { type: "undoLast" }
-  | { type: "previewSnapshot"; scope: SnapshotScope }
-  | { type: "snapshot"; scope: SnapshotScope; close: boolean }
-  | { type: "restore"; folderId: string }
-  | { type: "getConfigText" }
-  | { type: "saveConfigText"; text: string }
-  | { type: "resetConfig" };
+function isEnvelope(msg: unknown): msg is Envelope {
+  return typeof msg === "object" && msg !== null && typeof (msg as Envelope).type === "string" && Array.isArray((msg as Envelope).args);
+}
 
-export type Response<R extends Request> = R extends { type: "status" }
-  ? StatusInfo
-  : R extends { type: "previewSnapshot" }
-    ? SnapshotPreview
-    : R extends { type: "snapshot" }
-      ? SnapshotResult
-      : R extends { type: "restore" }
-        ? { opened: number; failed: number }
-        : R extends { type: "getConfigText" }
-          ? { text: string }
-          : R extends { type: "saveConfigText" }
-            ? { ok: true } | { ok: false; problems: string[] }
-            : { ok: true };
-
-export async function send<R extends Request>(req: R): Promise<Response<R>> {
-  return (await browser.runtime.sendMessage(req)) as Response<R>;
+/** Answer messages in the background. Messages this API does not know are left for other listeners. */
+export function serve(handlers: Handlers): void {
+  browser.runtime.onMessage.addListener((msg: unknown) => {
+    if (!isEnvelope(msg) || !Object.hasOwn(handlers, msg.type)) return undefined;
+    // The one place where the compiler cannot follow: the message came over the wire.
+    const handler = handlers[msg.type as keyof Api] as (...args: unknown[]) => Promise<unknown>;
+    return handler(...msg.args);
+  });
 }

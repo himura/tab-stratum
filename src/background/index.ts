@@ -1,7 +1,8 @@
 /** Background event page: wires listeners, menus, commands and messages. */
-import type { Request, SnapshotScope } from "../shared/messages";
+import { serve } from "../shared/messages";
+import type { TidyScope } from "../shared/types";
 import { registerGroupingListeners, undoLast } from "./grouping";
-import { previewSnapshot, restore, takeSnapshot } from "./snapshot";
+import { canUndoTidy, listProjects, previewTidy, restore, tidy, undoTidy } from "./projects";
 import { isPaused, loadConfig, loadConfigText, loadSession, resetConfig, saveConfigText, setPaused } from "./state";
 import { NO_GROUP } from "./decide";
 
@@ -10,47 +11,54 @@ registerGroupingListeners();
 // ---- Context menus (created on install; Firefox keeps them across event-page restarts) ----
 
 const MENU = {
-  snapGroup: "snapshot-group",
-  snapWindow: "snapshot-window",
-  snapAll: "snapshot-all",
+  tidyGroup: "tidy-group",
+  tidyWindow: "tidy-window",
+  tidyAll: "tidy-all",
   restore: "restore-folder",
 } as const;
 
 browser.runtime.onInstalled.addListener(() => {
   void browser.menus.removeAll().then(() => {
-    browser.menus.create({ id: MENU.snapGroup, title: "このタブのグループをスナップショット", contexts: ["tab"] });
-    browser.menus.create({ id: MENU.snapWindow, title: "この Window をスナップショット", contexts: ["tab"] });
-    browser.menus.create({ id: MENU.snapAll, title: "すべての Window をスナップショット", contexts: ["tab"] });
+    browser.menus.create({ id: MENU.tidyGroup, title: "このタブのグループを片付ける…", contexts: ["tab"] });
+    browser.menus.create({ id: MENU.tidyWindow, title: "この Window を片付ける…", contexts: ["tab"] });
+    browser.menus.create({ id: MENU.tidyAll, title: "すべての Window を片付ける…", contexts: ["tab"] });
     browser.menus.create({ id: MENU.restore, title: "Tab Stratum で復元", contexts: ["bookmark"] });
   });
 });
 
-async function notify(message: string): Promise<void> {
-  console.info("Tab Stratum:", message);
-  await browser.action.setBadgeText({ text: "✓" });
-  setTimeout(() => void browser.action.setBadgeText({ text: "" }), 2000);
+/**
+ * Menus and shortcuts never tidy on their own: they open the popup on the
+ * confirmation screen for the scope, where the user picks what to save and close.
+ */
+let pendingScope: { scope: TidyScope; at: number } | undefined;
+const PENDING_MS = 5000;
+
+function askToTidy(scope: TidyScope): void {
+  pendingScope = { scope, at: Date.now() };
+  // Must run inside the user gesture, so nothing is awaited before it.
+  browser.action.openPopup().catch((e) => {
+    pendingScope = undefined;
+    console.error("Tab Stratum: cannot open the popup", e);
+    void browser.action.setBadgeText({ text: "!" });
+  });
 }
 
-async function snapshotAndNotify(scope: SnapshotScope): Promise<void> {
-  try {
-    const r = await takeSnapshot(scope, false);
-    await notify(`${r.saved} 枚を保存（除外 ${r.excluded.length} 枚）`);
-  } catch (e) {
-    console.error("Tab Stratum: snapshot failed", e);
-    await browser.action.setBadgeText({ text: "!" });
-  }
+function takePendingScope(): TidyScope | undefined {
+  const p = pendingScope;
+  pendingScope = undefined;
+  return p && Date.now() - p.at < PENDING_MS ? p.scope : undefined;
 }
 
 browser.menus.onClicked.addListener((info, tab) => {
   switch (info.menuItemId) {
-    case MENU.snapGroup:
-      if (tab && (tab.groupId ?? NO_GROUP) !== NO_GROUP) void snapshotAndNotify({ kind: "group", groupId: tab.groupId! });
+    case MENU.tidyGroup:
+      if (tab && (tab.groupId ?? NO_GROUP) !== NO_GROUP) askToTidy({ kind: "group", groupId: tab.groupId! });
       break;
-    case MENU.snapWindow:
-      if (tab?.windowId !== undefined) void snapshotAndNotify({ kind: "window", windowId: tab.windowId });
+    case MENU.tidyWindow:
+      if (tab?.windowId !== undefined) askToTidy({ kind: "window", windowId: tab.windowId });
       break;
-    case MENU.snapAll:
-      void snapshotAndNotify({ kind: "session" });
+    case MENU.tidyAll:
+      askToTidy({ kind: "all" });
       break;
     case MENU.restore:
       if (info.bookmarkId) void restore(info.bookmarkId).catch((e) => console.error("Tab Stratum: restore failed", e));
@@ -60,58 +68,44 @@ browser.menus.onClicked.addListener((info, tab) => {
 
 browser.menus.onShown.addListener((info, tab) => {
   if (!info.contexts.includes("tab")) return;
-  void browser.menus.update(MENU.snapGroup, { enabled: (tab?.groupId ?? NO_GROUP) !== NO_GROUP }).then(() => browser.menus.refresh());
+  void browser.menus.update(MENU.tidyGroup, { enabled: (tab?.groupId ?? NO_GROUP) !== NO_GROUP }).then(() => browser.menus.refresh());
 });
 
 // ---- Keyboard shortcuts (no default keys; set them in about:addons) ----
 
-browser.commands.onCommand.addListener((command) => {
-  void (async () => {
-    const [active] = await browser.tabs.query({ active: true, currentWindow: true });
-    if (command === "snapshot-group" && active && (active.groupId ?? NO_GROUP) !== NO_GROUP)
-      await snapshotAndNotify({ kind: "group", groupId: active.groupId! });
-    else if (command === "snapshot-window" && active?.windowId !== undefined)
-      await snapshotAndNotify({ kind: "window", windowId: active.windowId });
-    else if (command === "snapshot-all") await snapshotAndNotify({ kind: "session" });
-    else if (command === "toggle-pause") await setPaused(!(await isPaused()));
-  })();
+browser.commands.onCommand.addListener((command, tab) => {
+  if (command === "toggle-pause") void isPaused().then((p) => setPaused(!p));
+  else if (command === "tidy-all") askToTidy({ kind: "all" });
+  else if (command === "tidy-window" && tab?.windowId !== undefined) askToTidy({ kind: "window", windowId: tab.windowId });
+  else if (command === "tidy-group" && tab && (tab.groupId ?? NO_GROUP) !== NO_GROUP) askToTidy({ kind: "group", groupId: tab.groupId! });
 });
 
 // ---- Messages from popup / options ----
 
-async function handle(req: Request): Promise<unknown> {
-  switch (req.type) {
-    case "status": {
-      const [config, paused, session] = await Promise.all([loadConfig(), isPaused(), loadSession()]);
-      return {
-        enabled: config.grouping.enabled,
-        paused,
-        canUndo: session.lastAction !== undefined,
-        ...(session.lastAction ? { lastAction: session.lastAction.description } : {}),
-      };
-    }
-    case "setPaused":
-      await setPaused(req.paused);
-      return { ok: true };
-    case "undoLast":
-      await undoLast();
-      return { ok: true };
-    case "previewSnapshot":
-      return previewSnapshot(req.scope);
-    case "snapshot":
-      return takeSnapshot(req.scope, req.close);
-    case "restore":
-      return restore(req.folderId);
-    case "getConfigText":
-      return { text: await loadConfigText() };
-    case "saveConfigText": {
-      const problems = await saveConfigText(req.text);
-      return problems.length === 0 ? { ok: true } : { ok: false, problems };
-    }
-    case "resetConfig":
-      await resetConfig();
-      return { ok: true };
-  }
-}
-
-browser.runtime.onMessage.addListener((msg: unknown) => handle(msg as Request));
+serve({
+  async status() {
+    const [config, paused, session, canUndoTidyNow] = await Promise.all([loadConfig(), isPaused(), loadSession(), canUndoTidy()]);
+    const pending = takePendingScope();
+    return {
+      enabled: config.grouping.enabled,
+      paused,
+      canUndo: session.lastAction !== undefined,
+      ...(session.lastAction ? { lastAction: session.lastAction.description } : {}),
+      canUndoTidy: canUndoTidyNow,
+      ...(pending ? { pendingScope: pending } : {}),
+    };
+  },
+  setPaused: ({ paused }) => setPaused(paused),
+  undoLast,
+  previewTidy: ({ scope }) => previewTidy(scope),
+  tidy: ({ scope, skipTabIds, close, done }) => tidy(scope, { skipTabIds, close, done }),
+  undoTidy,
+  listProjects,
+  restore: ({ folderId, urls }) => restore(folderId, urls),
+  getConfigText: async () => ({ text: await loadConfigText() }),
+  async saveConfigText({ text }) {
+    const problems = await saveConfigText(text);
+    return problems.length === 0 ? { ok: true } : { ok: false, problems };
+  },
+  resetConfig,
+});

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compilePattern, hostMatches, searchQueryOf, siteOf } from "../src/rules/match";
-import { evaluateGrouping, expandTitle, isExcludedFromSnapshot } from "../src/rules/engine";
+import { evaluateGrouping, expandTitle, isExcludedFromTidy } from "../src/rules/engine";
 import { ConfigError, DEFAULT_CONFIG, parseConfig } from "../src/rules/config";
 import type { Config, GroupingContext } from "../src/rules/types";
 
@@ -82,18 +82,18 @@ describe("evaluateGrouping", () => {
   });
 });
 
-describe("snapshot exclusion", () => {
+describe("tidy exclusion", () => {
   const rules = [{ url: "about:*" }, { pinned: true }, { host: ["mail.example.com"] }, {}];
   it("matches url, pinned and host rules, ignores empty rules", () => {
-    expect(isExcludedFromSnapshot(rules, { url: "about:config" })).toBe(true);
-    expect(isExcludedFromSnapshot(rules, { url: "https://x.com", pinned: true })).toBe(true);
-    expect(isExcludedFromSnapshot(rules, { url: "https://mail.example.com/inbox" })).toBe(true);
-    expect(isExcludedFromSnapshot(rules, { url: "https://x.com" })).toBe(false);
+    expect(isExcludedFromTidy(rules, { url: "about:config" })).toBe(true);
+    expect(isExcludedFromTidy(rules, { url: "https://x.com", pinned: true })).toBe(true);
+    expect(isExcludedFromTidy(rules, { url: "https://mail.example.com/inbox" })).toBe(true);
+    expect(isExcludedFromTidy(rules, { url: "https://x.com" })).toBe(false);
   });
   it("combines fields with AND", () => {
     const r = [{ pinned: true, host: "a.com" }];
-    expect(isExcludedFromSnapshot(r, { url: "https://a.com", pinned: false })).toBe(false);
-    expect(isExcludedFromSnapshot(r, { url: "https://a.com", pinned: true })).toBe(true);
+    expect(isExcludedFromTidy(r, { url: "https://a.com", pinned: false })).toBe(false);
+    expect(isExcludedFromTidy(r, { url: "https://a.com", pinned: true })).toBe(true);
   });
 });
 
@@ -109,7 +109,7 @@ describe("parseConfig", () => {
     try {
       parseConfig({
         grouping: { default: "maybe", keepNewTabsInGroup: "yes", rules: [{ when: { colour: 1, target: { host: 3 } }, action: "nope" }] },
-        snapshot: { keepPerGroup: -1, exclude: [{ url: "/(/" }] },
+        tidy: { keepHistory: -1, exclude: [{ url: "/(/" }] },
       });
       expect.unreachable();
     } catch (e) {

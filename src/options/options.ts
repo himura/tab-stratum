@@ -16,11 +16,11 @@ function showProblems(list: string[]): void {
 }
 
 async function load(): Promise<void> {
-  area.value = (await send({ type: "getConfigText" })).text;
+  area.value = (await send("getConfigText")).text;
 }
 
 $("#save").addEventListener("click", async () => {
-  const r = await send({ type: "saveConfigText", text: area.value });
+  const r = await send("saveConfigText", { text: area.value });
   if (r.ok) {
     status.textContent = "保存しました";
     showProblems([]);
@@ -31,7 +31,7 @@ $("#save").addEventListener("click", async () => {
 });
 
 $("#reset").addEventListener("click", async () => {
-  await send({ type: "resetConfig" });
+  await send("resetConfig");
   await load();
   showProblems([]);
   status.textContent = "既定の設定に戻しました";

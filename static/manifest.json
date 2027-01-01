@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Tab Stratum",
-  "version": "0.1.0",
-  "description": "リンク元のタブで自動的にタブグループを作り、グループ・Window 単位でブックマークにスナップショットを保存します。",
+  "version": "0.2.0",
+  "description": "リンク元のタブで自動的にタブグループを作り、プロジェクトとしてブックマークに記録して片付けます。",
   "browser_specific_settings": {
     "gecko": {
       "id": "tab-stratum@himura.github.io",
@@ -42,14 +42,14 @@
     "96": "icons/icon.svg"
   },
   "commands": {
-    "snapshot-group": {
-      "description": "現在のグループをスナップショット"
+    "tidy-group": {
+      "description": "現在のグループを片付ける"
     },
-    "snapshot-window": {
-      "description": "現在の Window をスナップショット"
+    "tidy-window": {
+      "description": "現在の Window を片付ける"
     },
-    "snapshot-all": {
-      "description": "すべての Window をスナップショット"
+    "tidy-all": {
+      "description": "すべての Window を片付ける"
     },
     "toggle-pause": {
       "description": "自動グループ化の一時停止を切り替え"
