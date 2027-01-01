@@ -4,6 +4,9 @@
  */
 import { isExcludedFromTidy } from "../rules/engine";
 import type { TidyExcludeRule } from "../rules/types";
+import type { Item, TidyScope, TidyTarget } from "../shared/types";
+
+export type { Item, TidyScope, TidyTarget };
 
 export const NO_GROUP = -1;
 export const SECTION = { projects: "Projects", unsorted: "Unsorted", done: "Done" } as const;
@@ -25,34 +28,6 @@ export interface OpenGroup {
   title: string;
   color: string;
   collapsed: boolean;
-}
-
-export type TidyScope = { kind: "group"; groupId: number } | { kind: "window"; windowId: number } | { kind: "all" };
-
-export interface TargetTab {
-  id: number;
-  windowId: number;
-  url: string;
-  title: string;
-}
-
-/** One thing to save: a tab group (a project) or the ungrouped tabs. */
-export interface TidyTarget {
-  /** "g:<groupId>" or "unsorted". */
-  key: string;
-  kind: "group" | "unsorted";
-  groupId?: number;
-  title: string;
-  color?: string;
-  collapsed?: boolean;
-  /** Bookmark folder of the project, when the group was saved before. */
-  projectId?: string;
-  /** Tabs to save, in tab order. */
-  tabs: TargetTab[];
-  /** Tabs left alone by the exclude rules: neither saved nor closed. */
-  excluded: { title: string; url: string }[];
-  /** URLs of every open tab of the group, saved or not. */
-  openUrls: string[];
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -140,11 +115,6 @@ export interface FolderChild {
   title: string;
   /** Missing on folders (child projects) and separators. */
   url?: string;
-}
-
-export interface Item {
-  url: string;
-  title: string;
 }
 
 export type FolderStep =

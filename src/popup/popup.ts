@@ -1,4 +1,5 @@
-import { send, type Item, type ProjectNode, type TidyPreview, type TidyScope } from "../shared/messages";
+import { send } from "../shared/messages";
+import type { Item, ProjectNode, TidyPreview, TidyScope } from "../shared/types";
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 const NO_GROUP = -1;
@@ -12,7 +13,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 // ---- Main screen ----
 
 async function refreshStatus(): Promise<TidyScope | undefined> {
-  const s = await send({ type: "status" });
+  const s = await send("status");
   $<HTMLInputElement>("#paused").checked = s.paused;
   $("#disabled-note").hidden = s.enabled;
   $("#last-action").textContent = s.lastAction ?? "直前の自動グループ化はありません";
@@ -56,7 +57,7 @@ function projectRow(p: ProjectNode, depth: number, restorable = true): HTMLEleme
     const urls = boxes.filter((b) => b.checked).map((b) => b.value);
     const out = $("#result");
     try {
-      const r = await send({ type: "restore", folderId: p.id, ...(urls.length < boxes.length ? { urls } : {}) });
+      const r = await send("restore", { folderId: p.id, ...(urls.length < boxes.length ? { urls } : {}) });
       out.textContent = r.opened > 0 ? `${r.opened} 枚を開きました` + (r.failed > 0 ? `（${r.failed} 枚は開けませんでした）` : "") : r.focused ? "開いているグループを表示しました" : "開けませんでした";
       await refreshProjects();
     } catch (err) {
@@ -72,7 +73,7 @@ function projectRow(p: ProjectNode, depth: number, restorable = true): HTMLEleme
 }
 
 async function refreshProjects(): Promise<void> {
-  const { projects, unsorted, done } = await send({ type: "listProjects" });
+  const { projects, unsorted, done } = await send("listProjects");
   const box = $("#projects");
   if (projects.length + unsorted.length + done.length === 0) {
     box.replaceChildren(el("p", { className: "note", textContent: "保存したプロジェクトはまだありません" }));
@@ -100,7 +101,7 @@ function updateSummary(): void {
 const SCOPE_LABEL = { group: "このグループを片付ける", window: "この Window を片付ける", all: "すべての Window を片付ける" } as const;
 
 async function showConfirm(scope: TidyScope): Promise<void> {
-  const preview = await send({ type: "previewTidy", scope });
+  const preview = await send("previewTidy", { scope });
   const boxes: HTMLInputElement[] = [];
   const blocks = preview.targets.map((t) => {
     const { list, boxes: own } = itemList(t.tabs, t.tabs.map((tab) => String(tab.id)));
@@ -142,8 +143,7 @@ $("#go").addEventListener("click", async () => {
   const go = $<HTMLButtonElement>("#go");
   go.disabled = true;
   try {
-    const r = await send({
-      type: "tidy",
+    const r = await send("tidy", {
       scope: current.preview.scope,
       skipTabIds: current.boxes.filter((b) => !b.checked).map((b) => Number(b.value)),
       close: $<HTMLInputElement>("#close").checked,
@@ -161,16 +161,16 @@ $("#go").addEventListener("click", async () => {
 // ---- Wiring ----
 
 $<HTMLInputElement>("#paused").addEventListener("change", async (e) => {
-  await send({ type: "setPaused", paused: (e.target as HTMLInputElement).checked });
+  await send("setPaused", { paused: (e.target as HTMLInputElement).checked });
 });
 
 $("#undo").addEventListener("click", async () => {
-  await send({ type: "undoLast" });
+  await send("undoLast");
   await refreshStatus();
 });
 
 $("#undo-tidy").addEventListener("click", async () => {
-  const r = await send({ type: "undoTidy" });
+  const r = await send("undoTidy");
   $("#result").textContent = `${r.opened} 枚を開き直しました`;
   await Promise.all([refreshStatus(), refreshProjects(), refreshScopeButtons()]);
 });

@@ -1,93 +1,50 @@
-/** Messages between the popup/options pages and the background script. */
-import type { Item, TidyScope, TidyTarget } from "../background/project-plan";
+/**
+ * Typed messages between the pages (popup, options) and the background script.
+ *
+ * `Api` is the single description of every message: its name, what it takes
+ * and what it answers. Both ends are checked against it, so a missing handler,
+ * a wrong argument or a wrong answer is a compile error, not a runtime surprise.
+ */
+import type { ProjectList, RestoreResult, StatusInfo, TidyOptions, TidyPreview, TidyResult, TidyScope } from "./types";
 
-export type { Item, TidyScope, TidyTarget };
-
-export interface TidyPreview {
-  scope: TidyScope;
-  targets: TidyTarget[];
+export interface Api {
+  status(): StatusInfo;
+  setPaused(req: { paused: boolean }): void;
+  undoLast(): void;
+  previewTidy(req: { scope: TidyScope }): TidyPreview;
+  tidy(req: { scope: TidyScope } & TidyOptions): TidyResult;
+  undoTidy(): { opened: number };
+  listProjects(): ProjectList;
+  restore(req: { folderId: string; urls?: string[] }): RestoreResult;
+  getConfigText(): { text: string };
+  saveConfigText(req: { text: string }): { ok: true } | { ok: false; problems: string[] };
+  resetConfig(): void;
 }
 
-export interface TidyOptions {
-  /** Tabs the user unticked: neither saved nor closed. */
-  skipTabIds: number[];
-  /** Close the saved tabs after the save was verified. */
-  close: boolean;
-  /** Move the saved projects to Done/. */
-  done: boolean;
+/** What the background must implement: one function per message, no more, no fewer. */
+export type Handlers = { [K in keyof Api]: (...args: Parameters<Api[K]>) => Promise<ReturnType<Api[K]>> };
+
+interface Envelope {
+  type: string;
+  args: unknown[];
 }
 
-export interface TidyResult {
-  saved: number;
-  closed: number;
-  excluded: number;
-  projects: number;
-  canUndo: boolean;
+/** Call the background from a page. */
+export async function send<K extends keyof Api>(type: K, ...args: Parameters<Api[K]>): Promise<ReturnType<Api[K]>> {
+  const envelope: Envelope = { type, args };
+  return (await browser.runtime.sendMessage(envelope)) as ReturnType<Api[K]>;
 }
 
-export interface ProjectNode {
-  id: string;
-  title: string;
-  items: Item[];
-  /** A tab group of this project is open now. */
-  open: boolean;
-  children: ProjectNode[];
+function isEnvelope(msg: unknown): msg is Envelope {
+  return typeof msg === "object" && msg !== null && typeof (msg as Envelope).type === "string" && Array.isArray((msg as Envelope).args);
 }
 
-export interface ProjectList {
-  projects: ProjectNode[];
-  unsorted: ProjectNode[];
-  done: ProjectNode[];
-}
-
-export interface RestoreResult {
-  opened: number;
-  failed: number;
-  /** The project was already open; its group was brought to the front. */
-  focused: boolean;
-}
-
-export interface StatusInfo {
-  enabled: boolean;
-  paused: boolean;
-  canUndo: boolean;
-  lastAction?: string;
-  canUndoTidy: boolean;
-  /** A scope asked for from a menu or shortcut, to show in the popup right away. */
-  pendingScope?: TidyScope;
-}
-
-export type Request =
-  | { type: "status" }
-  | { type: "setPaused"; paused: boolean }
-  | { type: "undoLast" }
-  | { type: "previewTidy"; scope: TidyScope }
-  | ({ type: "tidy"; scope: TidyScope } & TidyOptions)
-  | { type: "undoTidy" }
-  | { type: "listProjects" }
-  | { type: "restore"; folderId: string; urls?: string[] }
-  | { type: "getConfigText" }
-  | { type: "saveConfigText"; text: string }
-  | { type: "resetConfig" };
-
-export type Response<R extends Request> = R extends { type: "status" }
-  ? StatusInfo
-  : R extends { type: "previewTidy" }
-    ? TidyPreview
-    : R extends { type: "tidy" }
-      ? TidyResult
-      : R extends { type: "undoTidy" }
-        ? { opened: number }
-        : R extends { type: "listProjects" }
-          ? ProjectList
-          : R extends { type: "restore" }
-            ? RestoreResult
-            : R extends { type: "getConfigText" }
-              ? { text: string }
-              : R extends { type: "saveConfigText" }
-                ? { ok: true } | { ok: false; problems: string[] }
-                : { ok: true };
-
-export async function send<R extends Request>(req: R): Promise<Response<R>> {
-  return (await browser.runtime.sendMessage(req)) as Response<R>;
+/** Answer messages in the background. Messages this API does not know are left for other listeners. */
+export function serve(handlers: Handlers): void {
+  browser.runtime.onMessage.addListener((msg: unknown) => {
+    if (!isEnvelope(msg) || !Object.hasOwn(handlers, msg.type)) return undefined;
+    // The one place where the compiler cannot follow: the message came over the wire.
+    const handler = handlers[msg.type as keyof Api] as (...args: unknown[]) => Promise<unknown>;
+    return handler(...msg.args);
+  });
 }

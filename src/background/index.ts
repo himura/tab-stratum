@@ -1,5 +1,6 @@
 /** Background event page: wires listeners, menus, commands and messages. */
-import type { Request, TidyScope } from "../shared/messages";
+import { serve } from "../shared/messages";
+import type { TidyScope } from "../shared/types";
 import { registerGroupingListeners, undoLast } from "./grouping";
 import { canUndoTidy, listProjects, previewTidy, restore, tidy, undoTidy } from "./projects";
 import { isPaused, loadConfig, loadConfigText, loadSession, resetConfig, saveConfigText, setPaused } from "./state";
@@ -81,46 +82,30 @@ browser.commands.onCommand.addListener((command, tab) => {
 
 // ---- Messages from popup / options ----
 
-async function handle(req: Request): Promise<unknown> {
-  switch (req.type) {
-    case "status": {
-      const [config, paused, session, canUndoTidyNow] = await Promise.all([loadConfig(), isPaused(), loadSession(), canUndoTidy()]);
-      const pending = takePendingScope();
-      return {
-        enabled: config.grouping.enabled,
-        paused,
-        canUndo: session.lastAction !== undefined,
-        ...(session.lastAction ? { lastAction: session.lastAction.description } : {}),
-        canUndoTidy: canUndoTidyNow,
-        ...(pending ? { pendingScope: pending } : {}),
-      };
-    }
-    case "setPaused":
-      await setPaused(req.paused);
-      return { ok: true };
-    case "undoLast":
-      await undoLast();
-      return { ok: true };
-    case "previewTidy":
-      return previewTidy(req.scope);
-    case "tidy":
-      return tidy(req.scope, { skipTabIds: req.skipTabIds, close: req.close, done: req.done });
-    case "undoTidy":
-      return undoTidy();
-    case "listProjects":
-      return listProjects();
-    case "restore":
-      return restore(req.folderId, req.urls);
-    case "getConfigText":
-      return { text: await loadConfigText() };
-    case "saveConfigText": {
-      const problems = await saveConfigText(req.text);
-      return problems.length === 0 ? { ok: true } : { ok: false, problems };
-    }
-    case "resetConfig":
-      await resetConfig();
-      return { ok: true };
-  }
-}
-
-browser.runtime.onMessage.addListener((msg: unknown) => handle(msg as Request));
+serve({
+  async status() {
+    const [config, paused, session, canUndoTidyNow] = await Promise.all([loadConfig(), isPaused(), loadSession(), canUndoTidy()]);
+    const pending = takePendingScope();
+    return {
+      enabled: config.grouping.enabled,
+      paused,
+      canUndo: session.lastAction !== undefined,
+      ...(session.lastAction ? { lastAction: session.lastAction.description } : {}),
+      canUndoTidy: canUndoTidyNow,
+      ...(pending ? { pendingScope: pending } : {}),
+    };
+  },
+  setPaused: ({ paused }) => setPaused(paused),
+  undoLast,
+  previewTidy: ({ scope }) => previewTidy(scope),
+  tidy: ({ scope, skipTabIds, close, done }) => tidy(scope, { skipTabIds, close, done }),
+  undoTidy,
+  listProjects,
+  restore: ({ folderId, urls }) => restore(folderId, urls),
+  getConfigText: async () => ({ text: await loadConfigText() }),
+  async saveConfigText({ text }) {
+    const problems = await saveConfigText(text);
+    return problems.length === 0 ? { ok: true } : { ok: false, problems };
+  },
+  resetConfig,
+});

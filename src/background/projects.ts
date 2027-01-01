@@ -2,7 +2,7 @@
  * Projects: a tab group while open, a bookmark folder once saved.
  * Bookmarks are written only here, and only when the user tidies or saves.
  */
-import type { ProjectList, ProjectNode, RestoreResult, TidyOptions, TidyPreview, TidyResult } from "../shared/messages";
+import type { ProjectList, ProjectNode, RestoreResult, TidyOptions, TidyPreview, TidyResult } from "../shared/types";
 import type { Config } from "../rules/types";
 import { whileCreatingTabs } from "./grouping";
 import { getProjectMark, loadGroupMap, setGroupProject, setProjectMark } from "./project-marks";
