@@ -189,51 +189,62 @@ export async function tidy(scope: TidyScope, opts: TidyOptions): Promise<TidyRes
   const written: { target: TidyTarget; folderId: string }[] = [];
 
   // 1. Write, 2. verify. Nothing is closed until every target passed.
-  for (const target of targets) {
-    const desired: Item[] = target.tabs.map((t) => ({ url: t.url, title: t.title }));
-    const entry = { tabs: target.tabs.map((t) => ({ url: t.url, title: t.title, windowId: t.windowId })) };
-    if (target.kind === "unsorted") {
-      const parent = await sectionId(config, SECTION.unsorted, true);
-      const name = unsortedName(now, config.tidy.deviceName);
-      const folderId = (await browser.bookmarks.create({ parentId: parent, title: name })).id;
-      for (const d of desired) await browser.bookmarks.create({ parentId: folderId, url: d.url, title: d.title });
-      await verify(folderId, desired, name);
+  // When a target fails, those already written stay saved and bound, the folder
+  // made for the failing one is dropped, and the local state (history) is kept.
+  let fresh: string | undefined;
+  try {
+    for (const target of targets) {
+      fresh = undefined;
+      const desired: Item[] = target.tabs.map((t) => ({ url: t.url, title: t.title }));
+      const entry = { tabs: target.tabs.map((t) => ({ url: t.url, title: t.title, windowId: t.windowId })) };
+      if (target.kind === "unsorted") {
+        const parent = await sectionId(config, SECTION.unsorted, true);
+        const name = unsortedName(now, config.tidy.deviceName);
+        const folderId = (fresh = (await browser.bookmarks.create({ parentId: parent, title: name })).id);
+        for (const d of desired) await browser.bookmarks.create({ parentId: folderId, url: d.url, title: d.title });
+        await verify(folderId, desired, name);
+        fresh = undefined;
+        written.push({ target, folderId });
+        undo.push({ kind: "unsorted", folderId, title: name, ...entry });
+        continue;
+      }
+
+      let folderId = target.projectId;
+      const created = folderId === undefined;
+      const title = target.title || untitledProjectName(now);
+      if (folderId === undefined) {
+        folderId = fresh = (await browser.bookmarks.create({ parentId: await sectionId(config, SECTION.projects, true), title })).id;
+      } else if (target.title) {
+        const [node] = await browser.bookmarks.get(folderId);
+        if (node && node.title !== target.title) await browser.bookmarks.update(folderId, { title: target.title });
+      }
+      const state = (local[folderId] ??= {});
+      const wasFull = created || state.full === true;
+      const existing = await browser.bookmarks.getChildren(folderId);
+      const update = planFolderUpdate(existing.map(toChild), desired, { removeMissing: wasFull, openUrls: target.openUrls });
+      if (update.changesContent && !created) {
+        state.history = pushHistory(state.history ?? [], { at: now.getTime(), items: itemsOf(existing) }, config.tidy.keepHistory);
+      }
+      await applyUpdate(folderId, update.steps);
+      await verify(folderId, desired, title);
+      fresh = undefined;
+
+      if (target.color !== undefined) state.color = target.color;
+      if (target.collapsed !== undefined) state.collapsed = target.collapsed;
+      state.full = wasFull;
       written.push({ target, folderId });
-      undo.push({ kind: "unsorted", folderId, title: name, ...entry });
-      continue;
+      undo.push({ kind: "group", folderId, title, ...entry, wasFull, ...(target.color ? { color: target.color } : {}), ...(target.collapsed !== undefined ? { collapsed: target.collapsed } : {}) });
+      // The group is a project from now on, whether or not its tabs get closed.
+      const members = openTabs.filter((t) => t.groupId === target.groupId).map((t) => t.id);
+      await bindGroup(target.groupId!, members, folderId);
     }
-
-    let folderId = target.projectId;
-    const created = folderId === undefined;
-    const title = target.title || untitledProjectName(now);
-    if (folderId === undefined) {
-      folderId = (await browser.bookmarks.create({ parentId: await sectionId(config, SECTION.projects, true), title })).id;
-    } else if (target.title) {
-      const [node] = await browser.bookmarks.get(folderId);
-      if (node && node.title !== target.title) await browser.bookmarks.update(folderId, { title: target.title });
+  } catch (e) {
+    if (fresh !== undefined) {
+      await browser.bookmarks.removeTree(fresh).catch(() => undefined);
+      delete local[fresh];
     }
-    const state = (local[folderId] ??= {});
-    const wasFull = created || state.full === true;
-    const existing = await browser.bookmarks.getChildren(folderId);
-    const update = planFolderUpdate(existing.map(toChild), desired, { removeMissing: wasFull, openUrls: target.openUrls });
-    if (update.changesContent && !created) {
-      state.history = pushHistory(state.history ?? [], { at: now.getTime(), items: itemsOf(existing) }, config.tidy.keepHistory);
-    }
-    await applyUpdate(folderId, update.steps);
-    await verify(folderId, desired, title);
-
-    if (target.color !== undefined) state.color = target.color;
-    if (target.collapsed !== undefined) state.collapsed = target.collapsed;
-    state.full = wasFull;
-    written.push({ target, folderId });
-    undo.push({ kind: "group", folderId, title, ...entry, wasFull, ...(target.color ? { color: target.color } : {}), ...(target.collapsed !== undefined ? { collapsed: target.collapsed } : {}) });
-  }
-
-  // The groups are projects from now on, whether or not their tabs get closed.
-  for (const { target, folderId } of written) {
-    if (target.kind !== "group") continue;
-    const members = openTabs.filter((t) => t.groupId === target.groupId).map((t) => t.id);
-    await bindGroup(target.groupId!, members, folderId);
+    await saveLocal(local);
+    throw e;
   }
 
   if (opts.done) {

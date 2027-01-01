@@ -174,6 +174,29 @@ describe("tidy", () => {
     await expect(p.tidy({ kind: "all" }, opts())).rejects.toThrow(/保存できませんでした/);
     expect(env.tabs.size).toBe(4);
     expect(env.b.tabs.remove).not.toHaveBeenCalled();
+    // The folder made for the failed project is not left behind.
+    expect(env.folder(`${R}/Projects/調査`)).toBeUndefined();
+  });
+
+  it("when a later target fails, keeps what was saved and drops the half-made Unsorted folder", async () => {
+    env.fail.createUrl = "https://free/";
+    await expect(p.tidy({ kind: "all" }, opts())).rejects.toThrow(/保存できませんでした/);
+    expect(env.tabs.size).toBe(4);
+    expect(env.urls(`${R}/Projects/調査`)).toEqual(["https://a/", "https://b/"]);
+    expect(env.folder(`${R}/Unsorted`).children).toEqual([]);
+    // The saved group is bound, so a retry updates the same folder.
+    expect((await p.listProjects()).projects.map((x) => [x.title, x.open])).toEqual([["調査", true]]);
+  });
+
+  it("keeps the history of a project it updated before a later target failed", async () => {
+    await p.tidy({ kind: "group", groupId: 10 }, opts({ close: false }));
+    const folderId = env.folder(`${R}/Projects/調査`).id;
+    env.tabs.delete(1);
+    env.fail.createUrl = "https://free/";
+    await expect(p.tidy({ kind: "all" }, opts())).rejects.toThrow(/保存できませんでした/);
+    expect(env.urls(`${R}/Projects/調査`)).toEqual(["https://b/"]);
+    const history = (env.stores.local.projects as any)[folderId].history;
+    expect(history[0].items.map((i: any) => i.url)).toEqual(["https://a/", "https://b/"]);
   });
 
   it("puts ungrouped tabs into Unsorted, leaves excluded tabs open, and keeps the window alive", async () => {
